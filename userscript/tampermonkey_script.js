@@ -1055,8 +1055,7 @@ input[type=range]{display:block;width:100%;height:32px;margin:4px 0;accent-color
         (0, g.useEffect)(() => { if(b === "white") apiIntegration.refreshMiner(); }, [b]);
         (0, g.useEffect)(() => apiIntegration.onListStateChange(setListState), []);
         const listAlert = listState.phase === "error" || listState.phase === "unconfigured";
-        const listNotice = listState.phase === "syncing" || listState.phase === "pending" || listState.phase === "other-profile";
-        return g.default.createElement(g.default.Fragment, null, b === "white" && apiIntegration.minerError() && g.default.createElement("div",{className:"notice error",role:"alert"},apiIntegration.minerError()), listAlert && g.default.createElement("div",{className:"notice error",role:"alert"},listState.text), listNotice && g.default.createElement("div",{className:"notice",role:"status"},listState.text), g.default.createElement("form", {
+        return g.default.createElement(g.default.Fragment, null, b === "white" && apiIntegration.minerError() && g.default.createElement("div",{className:"notice error",role:"alert"},apiIntegration.minerError()), listAlert && g.default.createElement("div",{className:"notice error",role:"alert"},listState.text), g.default.createElement("form", {
           onSubmit: q
         }, g.default.createElement("label", {
           className: "sr-only",

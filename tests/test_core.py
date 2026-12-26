@@ -357,8 +357,10 @@ class UserscriptApiHostTests(unittest.TestCase):
         jd = function_body('jd')
         self.assertIn('apiIntegration.onListStateChange(', jd)
         self.assertIn('apiIntegration.listStatus()', jd)
-        for phase in ('error', 'unconfigured', 'syncing', 'pending', 'other-profile'):
+        for phase in ('error', 'unconfigured'):
             self.assertIn(phase, jd)
+        for phase in ('syncing', 'pending', 'other-profile'):
+            self.assertNotIn(phase, jd)
         self.assertIn('notice error', jd)
         self.assertIn('role:"alert"', jd)
 
