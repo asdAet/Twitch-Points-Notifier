@@ -1114,7 +1114,7 @@ input[type=range]{display:block;width:100%;height:32px;margin:4px 0;accent-color
           }
         }, twhIT("trash", "Удалить"))))) : g.default.createElement("div", {
           className: "empty"
-        }, L.length ? "\u041D\u0438\u0447\u0435\u0433\u043E \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u043E" : "\u0421\u043F\u0438\u0441\u043E\u043A \u043F\u043E\u043A\u0430 \u043F\u0443\u0441\u0442"))
+        }, L.length ? "\u041D\u0438\u0447\u0435\u0433\u043E \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u043E" : "\u0421\u043F\u0438\u0441\u043E\u043A \u043F\u043E\u043A\u0430 \u043F\u0443\u0441\u0442")))
       }
 
       function Xd({
