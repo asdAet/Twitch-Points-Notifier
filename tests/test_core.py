@@ -284,6 +284,125 @@ class UserscriptApiHostTests(unittest.TestCase):
         for forbidden in ('cfg.key', 'X-API-Key', 'headers:', 'body:'):
             self.assertNotIn(forbidden, body)
 
+    def test_userscript_single_transport_and_safe_log(self):
+        with open(self.ROOT + '/userscript/tampermonkey_script.js', encoding='utf-8') as f:
+            source = f.read()
+        self.assertIn('function apiCall(', source)
+        self.assertNotIn('apiRequest(', source)
+        self.assertEqual(
+            len(re.findall(r'GM_xmlhttpRequest\(', source)), 1,
+            'all HTTP attempts must pass through the single sendHttp implementation',
+        )
+        logged = re.search(r'recordApiRequest\(\{(.*?)\}\);', source, re.S)
+        self.assertIsNotNone(logged, 'recordApiRequest call not found')
+        body = logged.group(1)
+        for field in ('source:requestSource', 'status:numericStatus', 'durationMs:', 'profile:requestProfile'):
+            self.assertIn(field, body)
+        for forbidden in ('cfg.key', 'X-API-Key', 'headers:', 'body:'):
+            self.assertNotIn(forbidden, body)
+
+    def test_userscript_list_mutation_owner(self):
+        with open(self.ROOT + '/userscript/tampermonkey_script.js', encoding='utf-8') as f:
+            source = f.read()
+        for marker in (
+            'function applyListChanges(',
+            'function listStatus(',
+            'function onListStateChange(',
+            'function discardPending(',
+            'function deletePendingKeys(',
+        ):
+            self.assertIn(marker, source)
+        self.assertIn('function discardPending()', source)
+        self.assertNotIn('enqueueList', source)
+        self.assertNotIn('apiRequest(', source)
+        self.assertNotIn('GM_deleteValue(op.key)', source)
+
+        def function_body(name):
+            match = re.search(r'function ' + re.escape(name) + r'\([^)]*\)\s*\{(.*?)\n      \}', source, re.S)
+            self.assertIsNotNone(match, name + ' body not found')
+            return match.group(1)
+
+        wrapper = function_body('discardPending')
+        self.assertIn('deletePendingKeys(', wrapper)
+        discard = function_body('deletePendingKeys')
+        self.assertIn('GM_deleteValue(', discard)
+        for name in ('M', 'B', 'U1'):
+            body = function_body(name)
+            self.assertIn('applyListChanges(', body, name + ' must delegate to applyListChanges')
+            for forbidden in ('GM_setValue(', 'GM_deleteValue(', 'enqueueList', 'markWhiteAdded(', 'forgetWhiteOrder('):
+                self.assertNotIn(forbidden, body, name + ' must not write list/queue storage directly')
+            self.assertNotIn('ll();', body, name + ' must rely on applyListChanges refresh')
+            self.assertNotIn('h();', body, name + ' must rely on applyListChanges refresh')
+        exported = re.search(r'return \{[^{}]*applyListChanges[^{}]*\}', source)
+        self.assertIsNotNone(exported, 'apiIntegration must export the list mutation/status API')
+        for name in ('applyListChanges', 'listStatus', 'onListStateChange', 'discardPending', 'apiCall'):
+            self.assertIn(name, exported.group(0))
+
+    def test_userscript_ui_uses_single_list_status_source(self):
+        with open(self.ROOT + '/userscript/tampermonkey_script.js', encoding='utf-8') as f:
+            source = f.read()
+        self.assertIn('function listStatus(', source)
+        self.assertIn('onListStateChange(', source)
+        self.assertIn('function discardPending()', source)
+        self.assertNotIn('listError', source)
+        exported = re.search(r'return \{[^{}]*applyListChanges[^{}]*\}', source)
+        self.assertIsNotNone(exported, 'apiIntegration must export the list mutation/status API')
+        self.assertNotIn('listError:', exported.group(0))
+
+        def function_body(name):
+            match = re.search(r'function ' + re.escape(name) + r'\([^)]*\)\s*\{(.*?)\n      \}', source, re.S)
+            self.assertIsNotNone(match, name + ' body not found')
+            return match.group(1)
+
+        jd = function_body('jd')
+        self.assertIn('apiIntegration.onListStateChange(', jd)
+        self.assertIn('apiIntegration.listStatus()', jd)
+        for phase in ('error', 'unconfigured', 'syncing', 'pending', 'other-profile'):
+            self.assertIn(phase, jd)
+        self.assertIn('notice error', jd)
+        self.assertIn('role:"alert"', jd)
+
+        h1 = function_body('H1')
+        self.assertIn('apiIntegration.onListStateChange(', h1)
+        self.assertIn('apiIntegration.listStatus()', h1)
+        self.assertIn('unsubscribe', h1)
+        channel_ll = function_body('ll')
+        self.assertIn('S.unsubscribe()', channel_ll)
+        u1 = function_body('U1')
+        self.assertIn('applyListChanges(', u1)
+        self.assertNotIn('listStatus', u1)
+        self.assertNotIn('textContent', u1)
+
+        profiles = function_body('ProfilesPanel')
+        self.assertIn('onListStateChange(', profiles)
+        self.assertIn('listStatus()', profiles)
+        self.assertIn('discardPending()', profiles)
+        self.assertIn('syncLists()', profiles)
+        self.assertIn('listState.pending', profiles)
+
+        api_panel = function_body('ApiPanel')
+        self.assertIn('onListStateChange(', api_panel)
+        self.assertIn('listStatus', api_panel)
+        self.assertIn('listState', api_panel)
+        self.assertIn('item.items', api_panel)
+
+        version_meta = re.search(r'^// @version\s+(\S+)', source, re.M)
+        version_const = re.search(r'const TWH_VERSION = "([^"]+)";', source)
+        self.assertIsNotNone(version_meta, '@version metadata missing')
+        self.assertIsNotNone(version_const, 'TWH_VERSION constant missing')
+        self.assertEqual(version_meta.group(1), '1.9.0')
+        self.assertEqual(version_const.group(1), '1.9.0')
+
+    def test_userscript_batch_log_entry_is_safe(self):
+        with open(self.ROOT + '/userscript/tampermonkey_script.js', encoding='utf-8') as f:
+            source = f.read()
+        logged = re.search(r'recordApiRequest\(\{(.*?)\}\);', source, re.S)
+        self.assertIsNotNone(logged, 'recordApiRequest call not found')
+        body = logged.group(1)
+        self.assertIn('items:itemCount', body)
+        for forbidden in ('cfg.key', 'X-API-Key', 'headers:', 'body:'):
+            self.assertNotIn(forbidden, body)
+
 
 class TelegramErrorHandlerTests(unittest.TestCase):
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -905,7 +1024,6 @@ class RewardTrackingTests(unittest.TestCase):
                 [('r', 'Reward', 100, 1, 1, 0)]
             )
             with st.db() as c:
-                c.execute('BEGIN IMMEDIATE')
                 parser.apply(c, event)
             with st.db() as c:
                 row = c.execute(

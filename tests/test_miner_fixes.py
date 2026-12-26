@@ -268,10 +268,17 @@ class MinerReconcileTests(unittest.TestCase):
             ).fetchone()[0] == 1
 
     def test_config_list_is_pure(self):
-        self.assertFalse(self._table_exists('watchlist_names'))
-        self.assertEqual([x['login'] for x in miner.config()], ['alpha'])
-        self.assertFalse(self._table_exists('watchlist_names'))
-        self.assertFalse(self._table_exists('miner_config_state'))
+        tables = ('watchlist_names', 'miner_config_state', 'watchlist_operations')
+        with contextlib.closing(sqlite3.connect(self.db)) as c:
+            before = {t: c.execute('SELECT * FROM ' + t).fetchall() for t in tables}
+        with mock.patch.object(
+            miner, 'write_db',
+            side_effect=AssertionError('config(list) must not open write_db'),
+        ):
+            self.assertEqual([x['login'] for x in miner.config()], ['alpha'])
+        with contextlib.closing(sqlite3.connect(self.db)) as c:
+            after = {t: c.execute('SELECT * FROM ' + t).fetchall() for t in tables}
+        self.assertEqual(after, before)
 
     def test_sync_miner_applies_miner_list_invariant(self):
         miner.sync_miner()
@@ -313,6 +320,31 @@ class MinerReconcileTests(unittest.TestCase):
         for bad in ('0', '-5', 'abc', ''):
             with mock.patch.dict(os.environ, {'MINER_SYNC_INTERVAL': bad}):
                 self.assertEqual(miner.sync_interval(), 30)
+
+    def test_sync_miner_holds_lock_and_file_flock_through_state_update(self):
+        seen = []
+        real_state = miner.sync_miner_state
+        real_lock = miner._file_lock
+
+        @contextlib.contextmanager
+        def tracked_lock(exclusive):
+            with real_lock(exclusive) as f:
+                seen.append(('locked', miner.LOCK.locked()))
+                yield f
+                seen.append(('released', miner.LOCK.locked()))
+
+        def synced(logins):
+            seen.append(('synced', miner.LOCK.locked()))
+            return real_state(logins)
+
+        with mock.patch.object(miner, '_file_lock', side_effect=tracked_lock), \
+                mock.patch.object(miner, 'sync_miner_state', side_effect=synced):
+            miner.sync_miner()
+        self.assertEqual(seen, [
+            ('locked', True),
+            ('synced', True),
+            ('released', True),
+        ])
 
 
 class DockerAccessTests(unittest.TestCase):
@@ -498,11 +530,44 @@ class HeartbeatDiagnosticsTests(unittest.TestCase):
         self._put(heartbeat=now - 3600)
         self.assertEqual(miner.diagnostics()['source_status'], 'collector_stale')
 
+    def test_future_and_boundary_heartbeat_are_stale_everywhere(self):
+        now = time.time()
+        self._put(source_status='ok', heartbeat=now + 300, interval='2')
+        self.assertEqual(miner.diagnostics()['source_status'], 'collector_stale')
+        with mock.patch(
+            'app.infrastructure.storage.time.time', return_value=now
+        ):
+            self._put(heartbeat=now - 90, interval='2')
+            self.assertEqual(
+                miner.diagnostics()['source_status'], 'collector_stale'
+            )
+            self._put(
+                online_source_ok='1', source_status='ok', caught_up='1',
+                heartbeat=now - 90,
+            )
+            self.assertEqual(
+                miner.online_status(), {'channels': [], 'source_ready': False}
+            )
+            self._put(heartbeat=now + 1)
+            self.assertEqual(
+                miner.online_status(), {'channels': [], 'source_ready': False}
+            )
+
     def test_online_status_invalid_heartbeat_is_not_ready(self):
         self._put(online_source_ok='1', source_status='ok', caught_up='1', heartbeat='nan')
         self.assertEqual(
             miner.online_status(), {'channels': [], 'source_ready': False}
         )
+
+    def test_log_retention_uses_runtime_contract(self):
+        from app import config as cfg
+        with mock.patch.dict(os.environ, {'LOG_RETENTION_DAYS': '-5'}):
+            self.assertEqual(
+                miner.diagnostics()['log_retention_days'],
+                cfg.LOG_RETENTION_DAYS,
+            )
+        with mock.patch.dict(os.environ, {'LOG_RETENTION_DAYS': '3'}):
+            self.assertEqual(miner.diagnostics()['log_retention_days'], 3)
 
 
 if __name__ == '__main__':

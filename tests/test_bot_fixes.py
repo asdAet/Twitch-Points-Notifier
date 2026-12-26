@@ -79,6 +79,20 @@ class HeartbeatTests(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             Storage.heartbeat(c)
 
+    def test_heartbeat_fresh_shared_predicate(self):
+        self.assertTrue(Storage.heartbeat_fresh(1000.0, 2, now=1000.0))
+        self.assertTrue(Storage.heartbeat_fresh(1000.0, 1, now=1000.0))
+        self.assertTrue(Storage.heartbeat_fresh(1000.0, 999999999, now=1000.0))
+        self.assertTrue(Storage.heartbeat_fresh(1000.0, 2, now=1089.999))
+        self.assertFalse(Storage.heartbeat_fresh(1000.0, 2, now=1090.0))
+        self.assertFalse(Storage.heartbeat_fresh(1001.0, 2, now=1000.0))
+        for bad in ('nan', 'inf', 'abc', None):
+            with self.subTest(heartbeat=bad):
+                self.assertFalse(Storage.heartbeat_fresh(bad, 2, now=1000.0))
+        for bad_interval in ('bad', None, 0, -1, True, 2.5, 10 ** 12):
+            with self.subTest(interval=bad_interval):
+                self.assertFalse(Storage.heartbeat_fresh(1000.0, bad_interval, now=1000.0))
+
 
 class OnlineReadyTests(unittest.TestCase):
     def setUp(self):
@@ -111,6 +125,10 @@ class OnlineReadyTests(unittest.TestCase):
 
     def test_stale_heartbeat_rejected(self):
         self._seed(str(self.now - 91))
+        self.assertFalse(self._ready())
+
+    def test_exact_stale_boundary_rejected(self):
+        self._seed(str(self.now - 90))
         self.assertFalse(self._ready())
 
     def test_future_heartbeat_rejected(self):
@@ -211,18 +229,22 @@ class ArchiveConfirmationTests(unittest.TestCase):
 
     def test_confirmation_requires_token_snapshot_and_ttl(self):
         now = 1000.0
-        args = ('tok', 'tok', self.ENTRIES, self.ENTRIES, now, now, 60)
-        self.assertTrue(archives.confirmation_valid(*args))
+        record = {'token': 'tok', 'expires': now + 60,
+                  'entries': self.ENTRIES}
+        self.assertTrue(archives.confirmation_valid(
+            record, 'tok', self.ENTRIES, now, 60
+        ))
         cases = {
-            'expired': ('tok', 'tok', self.ENTRIES, self.ENTRIES, now - 61, now, 60),
-            'future': ('tok', 'tok', self.ENTRIES, self.ENTRIES, now + 1, now, 60),
-            'bad token': ('bad', 'tok', self.ENTRIES, self.ENTRIES, now, now, 60),
-            'no token': ('', 'tok', self.ENTRIES, self.ENTRIES, now, now, 60),
-            'changed entries': ('tok', 'tok', self.ENTRIES,
-                                [dict(self.ENTRIES[0], size=5)], now, now, 60),
-            'no entries': ('tok', 'tok', [], [], now, now, 60),
-            'bad timestamp': ('tok', 'tok', self.ENTRIES, self.ENTRIES,
-                              'nope', now, 60),
+            'expired': (dict(record, expires=now - 1), 'tok', self.ENTRIES, now, 60),
+            'future': (dict(record, expires=now + 61), 'tok', self.ENTRIES, now, 60),
+            'bad token': (record, 'bad', self.ENTRIES, now, 60),
+            'no token': (dict(record, token=''), '', self.ENTRIES, now, 60),
+            'changed entries': (record, 'tok',
+                                [dict(self.ENTRIES[0], size=5)], now, 60),
+            'no entries': (dict(record, entries=[]), 'tok', [], now, 60),
+            'bad timestamp': (dict(record, expires='nope'), 'tok',
+                              self.ENTRIES, now, 60),
+            'bad record': (None, 'tok', self.ENTRIES, now, 60),
         }
         for name, case in cases.items():
             with self.subTest(case=name):
@@ -232,11 +254,11 @@ class ArchiveConfirmationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             storage = Storage(os.path.join(d, 'bot.sqlite3'))
             with storage.db() as c:
-                for key in archives.CONFIRMATION_KEYS:
-                    Storage.put(c, key, 'x')
+                Storage.put(c, archives.CONFIRMATION_KEY, 'x')
                 archives.clear(c, storage)
-                for key in archives.CONFIRMATION_KEYS:
-                    self.assertEqual(Storage.get(c, key), '')
+                self.assertEqual(
+                    Storage.get(c, archives.CONFIRMATION_KEY), ''
+                )
 
 
 class OutboxClaimTests(unittest.TestCase):
@@ -299,7 +321,8 @@ class ProfileSnapshotValidationTests(unittest.TestCase):
     def _snapshot(self):
         return {
             'version': 1,
-            'miner_list_b64': 'YWJj',
+            # base64("[Streamer('alpha')]")
+            'miner_list_b64': 'W1N0cmVhbWVyKCdhbHBoYScpXQ==',
             'miner_logins': ['alpha'],
             'lists': [{'login': 'alpha', 'list': 'white',
                        'added_at': '2026-01-01T00:00:00+00:00', 'seq': 1}],

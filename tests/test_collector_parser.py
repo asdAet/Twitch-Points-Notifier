@@ -23,12 +23,7 @@ def _storage(directory):
 
 
 def _load_collector():
-    """Import collector without leaking its process-wide umask change."""
-    previous = os.umask(0o022)
-    try:
-        from app.services import collector
-    finally:
-        os.umask(previous)
+    from app.services import collector
     return collector
 
 
@@ -40,7 +35,6 @@ class ParserTimestampTests(unittest.TestCase):
 
     def _apply(self, st, event):
         with st.db() as c:
-            c.execute('BEGIN IMMEDIATE')
             parser.apply(c, event)
 
     def _channel(self, st):
@@ -479,12 +473,28 @@ class CollectorAutoDeleteTests(unittest.TestCase):
         old = {'name': 'miner.log.2000-01-01', 'dev': 1, 'ino': 2, 'mtime': 3, 'size': 4}
         self._seed([old])
         with self.st.db() as c:
-            self.st.put(c, 'api_archive_confirm', json.dumps(
-                {'token': 't', 'expires': time.time() + 300}
-            ))
+            self.st.put(c, 'archive_confirmation', json.dumps({
+                'token': 't',
+                'expires': time.time() + 300,
+                'entries': [old],
+            }))
         self.collector.maybe_queue_auto_delete(self.st)
         self.assertEqual(
             self._settings('delete_requested')['delete_requested'], ''
+        )
+
+    def test_expired_confirmation_does_not_block_auto_delete(self):
+        old = {'name': 'miner.log.2000-01-01', 'dev': 1, 'ino': 2, 'mtime': 3, 'size': 4}
+        self._seed([old])
+        with self.st.db() as c:
+            self.st.put(c, 'archive_confirmation', json.dumps({
+                'token': 't',
+                'expires': time.time() - 1,
+                'entries': [old],
+            }))
+        self.collector.maybe_queue_auto_delete(self.st)
+        self.assertEqual(
+            self._settings('delete_requested')['delete_requested'], '1'
         )
 
     def test_unreadable_archive_entries_do_not_queue(self):
