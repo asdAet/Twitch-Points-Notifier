@@ -566,7 +566,12 @@ textarea{min-height:100px;resize:vertical;line-height:1.45}
 .summary,.stat{display:flex;justify-content:space-between;align-items:center;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;margin:10px 0}
 .summary span,.stat span{color:var(--text-muted)}.summary strong,.stat strong{font-size:16px;color:var(--text)}
 .sectionhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px}
-.counter{color:#d7c3f7;background:rgba(145,70,255,.12);border:1px solid rgba(145,70,255,.2);border-radius:999px;padding:2px 8px;font-size:11px;font-weight:600}
+.search-row{display:flex;align-items:center;gap:10px}
+.search-row input{flex:1 1 auto;width:auto;min-width:0}
+.list-stats{display:flex;align-items:center;gap:10px;flex:none;color:var(--text-muted);font-size:12px;line-height:1.3;white-space:nowrap}
+.list-stats span{display:inline-flex;align-items:center;gap:4px}
+.list-stats .ic{width:13px;height:13px;color:var(--text-soft)}
+.list-stats strong{color:var(--text);font-size:12px;font-weight:650;font-variant-numeric:tabular-nums}
 .list,.api-list,.api-rewards{max-height:320px;overflow:auto;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}
 .list{margin-top:10px}
 .row,.api-reward{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 10px;border-bottom:1px solid #2a2a30;background:transparent}
@@ -602,11 +607,6 @@ textarea{min-height:100px;resize:vertical;line-height:1.45}
 .notice{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px;padding:10px 12px;border-left:3px solid #8a63c7;background:var(--surface-2);border:1px solid var(--border);border-left-width:3px;border-radius:6px;color:var(--text-muted);font-size:12px;line-height:1.45}
 .error{border-left-color:var(--danger);color:#ffd6d2;background:rgba(224,106,95,.08)}
 
-/* Compact stats */
-.compact-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0 14px}
-.compact-stats div{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);padding:9px 10px}
-.compact-stats span{color:var(--text-muted);font-size:12px}
-.compact-stats strong{font-size:15px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 /* Accordion */
@@ -753,12 +753,16 @@ input[type=range]{display:block;width:100%;height:32px;margin:4px 0;accent-color
 .list-actions{display:flex;align-items:center;gap:4px;flex-shrink:0}
 .transfer{font-size:12px;color:var(--text-muted);background:transparent;border:0;border-radius:6px;padding:6px;min-height:30px;min-width:30px}
 .transfer:hover:not(:disabled){background:var(--surface-hover);color:var(--text)}
-.quick-wrap{display:inline-flex;flex-direction:column;align-items:stretch;max-width:110px}
-.quick-miner{min-height:30px;min-width:70px;padding:4px 8px;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap;border:1px solid transparent}
-.quick-miner.add{color:#cfead9;background:rgba(70,191,122,.1);border-color:rgba(70,191,122,.28)}
-.quick-miner.remove{color:#f0cbc7;background:rgba(224,106,95,.1);border-color:rgba(224,106,95,.25)}
-.quick-miner.confirm{color:#f5e6bf;background:rgba(210,164,74,.12);border-color:rgba(210,164,74,.35)}
-.quick-miner:hover:not(:disabled){filter:brightness(1.12)}
+.quick-wrap{display:inline-flex;flex-direction:column;align-items:flex-start;max-width:110px}
+.quick-miner{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:30px;min-width:30px;padding:5px 8px;border:1px solid var(--border-strong);border-radius:7px;background:var(--surface-2);color:var(--text-muted);font:600 12px/1.3 inherit;white-space:nowrap;transition:background-color var(--transition),border-color var(--transition),color var(--transition)}
+.quick-miner .ic{width:15px;height:15px}
+.quick-miner:hover:not(:disabled){background:var(--surface-hover);border-color:#5a5a66;color:var(--text)}
+.quick-miner.add{color:#8fdcae;border-color:rgba(69,191,120,.32)}
+.quick-miner.add:hover:not(:disabled){background:rgba(69,191,120,.12);border-color:rgba(69,191,120,.55);color:#c4f1d8}
+.quick-miner.remove{color:#f0a39a;border-color:rgba(224,106,95,.32)}
+.quick-miner.remove:hover:not(:disabled){background:rgba(224,106,95,.12);border-color:rgba(224,106,95,.55);color:#ffd1cc}
+.quick-miner.confirm{color:#f0cf8e;border-color:rgba(210,164,74,.4);background:rgba(210,164,74,.08)}
+.quick-miner.confirm:hover:not(:disabled){background:rgba(210,164,74,.16);border-color:rgba(210,164,74,.6);color:#fbe8bd}
 .quick-error{display:block;max-width:110px;margin-top:4px;color:#ffd4d0;white-space:normal;overflow-wrap:anywhere;font-size:11px;line-height:1.3}
 
 /* Settings cards */
@@ -780,7 +784,7 @@ input[type=range]{display:block;width:100%;height:32px;margin:4px 0;accent-color
 .body-lists>div{display:flex;flex-direction:column;height:100%;min-height:100%}
 .body-lists .tabs{flex:none;position:relative;top:auto}
 .body-lists .list-tab[data-state=active]{display:flex;flex:1 1 0;flex-direction:column;min-height:0}
-.body-lists .list-tab>form,.body-lists .list-tab>.compact-stats,.body-lists .list-tab>.sectionhead,.body-lists .list-tab>input,.body-lists .list-tab>.notice,.body-lists .list-tab>p{flex:none}
+.body-lists .list-tab>form,.body-lists .list-tab>.sectionhead,.body-lists .list-tab>.search-row,.body-lists .list-tab>.notice,.body-lists .list-tab>p{flex:none}
 .body-lists .list-tab>.list{flex:1 1 0;min-height:100px;max-height:none;overflow:auto}
 .body-lists .api-tab{display:flex;flex:1 1 0;flex-direction:column;min-height:0}
 .body-lists .api-tab>input,.body-lists .api-tab>.api-filters,.body-lists .api-tab>.notice,.body-lists .api-tab>button{flex:none}
@@ -839,7 +843,7 @@ input[type=range]{display:block;width:100%;height:32px;margin:4px 0;accent-color
 
 /* Responsive */
 @container (max-width:760px){.api-alert-layout{grid-template-columns:minmax(165px,0.9fr) minmax(165px,1fr);grid-template-areas:'settings channels' 'settings rewards';grid-template-rows:minmax(200px,1fr) minmax(200px,1fr)}.api-alert-settings{grid-area:settings}.api-alert-channels{grid-area:channels}.api-alert-rewards{grid-area:rewards}.body-lists .api-alert-layout{flex:1 1 0;min-height:410px}.api-alert-card .api-list,.api-alert-card .api-rewards{max-height:400px}}
-@container (max-width:470px){.grid,.debug-grid{grid-template-columns:1fr}.inputrow{flex-wrap:wrap}.inputrow input{flex:1 1 170px}.actions{flex-wrap:wrap}.actions button{flex:1 1 145px}.profile-row{flex-wrap:wrap}.profile-select{flex-basis:100%}.profile-actions{width:100%}.profile-actions button{flex:1}}
+@container (max-width:470px){.grid,.debug-grid{grid-template-columns:1fr}.inputrow{flex-wrap:wrap}.inputrow input{flex:1 1 170px}.search-row{flex-wrap:wrap}.search-row input{flex-basis:100%}.actions{flex-wrap:wrap}.actions button{flex:1 1 145px}.profile-row{flex-wrap:wrap}.profile-select{flex-basis:100%}.profile-actions{width:100%}.profile-actions button{flex:1}}
 @container (max-width:380px){.settings-grid{grid-template-columns:minmax(0,1fr)}.settings-card .card-body{padding:10px}.settings-card .toggle{flex-wrap:wrap}.api-alert-layout{grid-template-columns:minmax(0,1fr);grid-template-areas:'settings' 'channels' 'rewards';grid-template-rows:minmax(200px,320px) minmax(180px,240px) minmax(180px,240px)}.api-alert-card .api-list,.api-alert-card .api-rewards{max-height:300px}}
 @container (max-width:370px){.body-lists .api-grid,.body-lists .api-grid.channels-grid,.api-panel-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr);min-height:180px}.body-lists .api-grid>.api-list{max-height:none}.api-grid.channels-grid .api-list{max-height:180px}.api-grid{grid-template-columns:1fr}}
 @media (max-width:460px){.panel{right:8px;bottom:8px}}
@@ -1077,17 +1081,14 @@ input[type=range]{display:block;width:100%;height:32px;margin:4px 0;accent-color
         }, twhIT("plus", "Добавить")))), I && g.default.createElement("div", {
           className: "notice",
           role: "status"
-        }, I), b === "black" && g.default.createElement("div", {
-          className: "compact-stats",
-          "aria-label": "\u0421\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0430"
-        }, g.default.createElement("div", null, g.default.createElement("span", null, "\u0412 \u0441\u043F\u0438\u0441\u043A\u0435"), g.default.createElement("strong", null, L.length)), g.default.createElement("div", null, g.default.createElement("span", null, "\u041D\u0430 \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0435"), g.default.createElement("strong", null, ya))), g.default.createElement("div", {
+        }, I), g.default.createElement("div", {
           className: "sectionhead"
-        }, g.default.createElement("h2", null, "\u0421\u043F\u0438\u0441\u043E\u043A \u043D\u0438\u043A\u043E\u0432"), g.default.createElement("span", {style:{display:"inline-flex",gap:"6px",alignItems:"center"}}, g.default.createElement("span", {
-          className: "counter"
-        }, _t.length), b === "white" && g.default.createElement("span", {className:"counter",title:"Каналы из whitelist, которые уже в майнере"}, "В майнере: ", apiIntegration.minerCount(L) ?? "—"))), g.default.createElement("label", {
+        }, g.default.createElement("h2", null, "\u0421\u043F\u0438\u0441\u043E\u043A \u043D\u0438\u043A\u043E\u0432")), g.default.createElement("label", {
           className: "sr-only",
           htmlFor: "search-" + b
-        }, "\u041F\u043E\u0438\u0441\u043A \u043F\u043E \u0441\u043F\u0438\u0441\u043A\u0443"), g.default.createElement("input", {
+        }, "\u041F\u043E\u0438\u0441\u043A \u043F\u043E \u0441\u043F\u0438\u0441\u043A\u0443"), g.default.createElement("div", {
+          className: "search-row"
+        }, g.default.createElement("input", {
           id: "search-" + b,
           placeholder: "\u041F\u043E\u0438\u0441\u043A \u043F\u043E \u0441\u043F\u0438\u0441\u043A\u0443",
           value: D,
@@ -1095,7 +1096,10 @@ input[type=range]{display:block;width:100%;height:32px;margin:4px 0;accent-color
             H(Vt.target.value), ot(0)
           },
           autoComplete: "off"
-        }), fe && g.default.createElement("div", {
+        }), g.default.createElement("div", {
+          className: "list-stats",
+          "aria-label": "\u0421\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0430"
+        }, g.default.createElement("span", {title: "\u0412 \u0441\u043F\u0438\u0441\u043A\u0435", "aria-label": "\u0412 \u0441\u043F\u0438\u0441\u043A\u0435: " + L.length}, twhIcon("list"), g.default.createElement("strong", null, L.length)), g.default.createElement("span", {title: "\u041D\u0430 \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0435", "aria-label": "\u041D\u0430 \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0435: " + ya}, twhIcon("eye"), g.default.createElement("strong", null, ya)))), fe && g.default.createElement("div", {
           className: "notice",
           role: "status"
         }, fe), g.default.createElement("div", {
@@ -1104,7 +1108,7 @@ input[type=range]{display:block;width:100%;height:32px;margin:4px 0;accent-color
           className: "row",
           key: Vt,
           "data-pinned": qo() === Vt.toLowerCase() || undefined
-        }, g.default.createElement("div", {className:"list-identity"}, g.default.createElement("span", null, Vt), apiIntegration.notMining(Vt) && g.default.createElement("span",{className:"not-mining",role:"img",title:"Канал не майнится","aria-label":"Не майнится"})), g.default.createElement("div",{className:"list-actions"},b === "white" && g.default.createElement(apiIntegration.MinerAction,{login:Vt}),b === "white" && g.default.createElement("span",{className:"miner-dot " + (apiIntegration.minerStatus(Vt)==="В майнере" ? "present" : apiIntegration.minerStatus(Vt)==="Не в майнере" ? "absent" : "unknown"),role:"img",tabIndex:0,title:apiIntegration.minerStatus(Vt),"aria-label":apiIntegration.minerStatus(Vt)},apiIntegration.minerStatus(Vt)==="Майнер: нет данных" ? twhIT("q","?") : null),g.default.createElement("button", {className:"transfer",type:"button",disabled:!v,"aria-label":(b === "white" ? "В blacklist " : "В whitelist ")+Vt,title:b === "white" ? "В blacklist" : "В whitelist",onClick:()=>{let result=M([Vt], b === "white" ? "black" : "white"); U(result.failed ? "Не удалось перенести: " + Vt : "Перенесён: " + Vt)}}, twhIT(b === "white" ? "ban" : "shield", b === "white" ? "В blacklist" : "В whitelist")), g.default.createElement("button", {
+        }, g.default.createElement("div", {className:"list-identity"}, b === "white" && g.default.createElement("span",{className:"miner-dot " + (apiIntegration.minerStatus(Vt)==="В майнере" ? "present" : apiIntegration.minerStatus(Vt)==="Не в майнере" ? "absent" : "unknown"),role:"img",tabIndex:0,title:apiIntegration.minerStatus(Vt),"aria-label":apiIntegration.minerStatus(Vt)},apiIntegration.minerStatus(Vt)==="Майнер: нет данных" ? twhIT("q","?") : null), g.default.createElement("span", null, Vt), apiIntegration.notMining(Vt) && g.default.createElement("span",{className:"not-mining",role:"img",title:"Канал не майнится","aria-label":"Не майнится"})), g.default.createElement("div",{className:"list-actions"},b === "white" && g.default.createElement(apiIntegration.MinerAction,{login:Vt}),g.default.createElement("button", {className:"transfer",type:"button",disabled:!v,"aria-label":(b === "white" ? "В blacklist " : "В whitelist ")+Vt,title:b === "white" ? "В blacklist" : "В whitelist",onClick:()=>{let result=M([Vt], b === "white" ? "black" : "white"); U(result.failed ? "Не удалось перенести: " + Vt : "Перенесён: " + Vt)}}, twhIT(b === "white" ? "ban" : "shield", b === "white" ? "В blacklist" : "В whitelist")), g.default.createElement("button", {
           className: "delete",
           disabled: !v,
           "aria-label": "Удалить " + Vt,
@@ -1384,6 +1388,7 @@ example_channel`,
         const P=d=>['path',{d}],C=(cx,cy,r)=>['circle',{cx,cy,r}],Q=(x,y,width,height,rx)=>['rect',{x,y,width,height,rx}];
         const m={
           x:[P('M18 6 6 18'),P('m6 6 12 12')],
+          list:[P('M8 6h13'),P('M8 12h13'),P('M8 18h13'),P('M3 6h.01'),P('M3 12h.01'),P('M3 18h.01')],
           plus:[P('M12 5v14'),P('M5 12h14')],
           minus:[P('M5 12h14')],
           check:[P('M20 6 9 17l-5-5')],
