@@ -44,6 +44,12 @@ Twitch Points дополняет [rdavydov/Twitch-Channel-Points-Miner-v2](https
 3. Telegram-бот, HTTP API и userscript работают с этой базой. Добавление, удаление и переименование каналов, а также перенос в blacklist бот вносит прямо в `run.py` майнера; после правки майнер нужно перезапустить кнопкой в Telegram или через `POST /v1/miner/restart`.
 4. Раз в `MINER_SYNC_INTERVAL` секунд (по умолчанию 30) бот сверяет `run.py` со списками, поэтому ручные правки каналов в `run.py` тоже учитываются.
 
+### Процессы внутри контейнера
+
+Один контейнер `twitch-points-bot` запускает `app.bootstrap.supervisor`. Он открывает SQLite, восстанавливает журнал профилей при необходимости и запускает `app.bootstrap.launcher` (сборщик и Telegram-бот) и HTTP API `app.interfaces.http.server`. При `SIGTERM` супервизор останавливает дочерние процессы; `compose.yaml` задаёт `stop_grace_period: 30s`.
+
+Каждый дочерний процесс получает только разрешённые для своей роли переменные окружения (allowlist ролей `supervisor`, `launcher`, `telegram`, `api`, `collector` в `app/runtime.py`; `app/bootstrap/env.py` оставлен тонкой обёрткой для совместимости). Launcher получает набор для Telegram и сборщика, но не `MINER_API_KEY`; сборщик не получает `BOT_TOKEN`, `TELEGRAM_USER_ID` и `MINER_API_KEY`; HTTP API не получает `BOT_TOKEN` и `TELEGRAM_USER_ID`; Telegram-бот не получает `MINER_API_KEY`. Настройки окружения (`BOT_DB`, `MINER_CONFIG`, `MINER_CONTAINER`, `LOG_RETENTION_DAYS`, `MINER_SYNC_INTERVAL`) читаются сервисами через helpers в `app/runtime.py`.
+
 ## Требования
 
 - Linux, Docker и Docker Compose v2 (`docker compose`).
@@ -109,14 +115,17 @@ nano .env
 python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-`./i.sh` обновляет репозиторий и пересобирает только контейнер бота. Первый запуск собирает образ из `Dockerfile`. Каталог деплоя может быть любым: важны относительные пути в `compose.yaml` и значения `.env`.
+`./i.sh` сначала проверяет, что `.env` существует, а `BOT_TOKEN`, `TELEGRAM_USER_ID` и `MINER_API_KEY` заполнены корректно (значения не печатаются), затем обновляет репозиторий, проверяет `docker compose config -q` и пересобирает только контейнер бота. Первый запуск собирает образ из `Dockerfile`. После запуска скрипт ждёт статус `healthy` (по умолчанию до 120 секунд; можно переопределить `HEALTH_TIMEOUT_SECONDS`), а при ошибке печатает состояние и последние логи контейнера, скрывая значения секретов из `.env`. Каталог деплоя может быть любым: важны относительные пути в `compose.yaml` и значения `.env`.
 
 ### 3. Проверьте работу
 
 ```bash
 docker compose ps
+docker inspect --format '{{.State.Health.Status}}' "$(docker compose ps -q twitch-points-bot)"
 docker compose logs --tail 50 twitch-points-bot
 ```
+
+В `compose.yaml` настроен healthcheck: внутри контейнера он запрашивает `GET http://127.0.0.1:8765/v1/diagnostics` с `X-API-Key` из окружения контейнера (ключ не указывается в команде и URL) и ждёт HTTP 200. Так проверяются HTTP API, ключ и чтение SQLite; `/v1/diagnostics` входит в allowlist чтений без блокировки профиля. Статус `healthy` означает, что контейнер готов.
 
 Напишите боту `/start` в Telegram с аккаунта `TELEGRAM_USER_ID`. Если бот не отвечает или не видит лог, смотрите раздел «Диагностика».
 
@@ -148,16 +157,39 @@ docker compose logs --tail 50 twitch-points-bot
 
 `MINER_LOG_PATH` в `.env` бота не пишется: путь к активному логу ищется внутри контейнера майнера, и при другом каталоге переменную задают майнеру.
 
+`compose.yaml` передаёт `.env` в окружение контейнера через `env_file`, но дочерние процессы получают только разрешённые для их роли переменные (allowlist в runtime/bootstrap-слое). `BOT_DB`, `MINER_CONFIG`, `API_HOST` и `API_PORT` задаются кодом или `compose.yaml` и в `.env` не нужны; `MINER_LOG_PATH` относится к окружению контейнера майнера, а не бота.
+
 ## API
 
 API слушает `0.0.0.0:8765` внутри контейнера и доступен на хосте только как `127.0.0.1:8765`. Для доступа с другого компьютера используйте SSH-туннель. Запросы требуют `X-API-Key`; изменение списков, каналов, уведомлений и профилей, а также `GET /v1/channels/{login}/notifications`, требуют `X-Profile-Id` с id активного профиля. Неверный ключ возвращает 401, несовпадение профиля 409, занятость сервера 503. После смены профиля заново прочитайте `GET /v1/profiles` и обновите `X-Profile-Id`.
 
 - Профили: `GET /v1/profiles`, `GET /v1/profiles/status`, `POST /v1/profiles`, `PATCH /v1/profiles/{id}`, `POST /v1/profiles/{id}/activate`, `DELETE /v1/profiles/{id}`.
-- Списки и watches: `GET /v1/lists`, `PUT /v1/lists/{login}`, `POST /v1/lists/import`, `POST /v1/lists/white-dates`, `GET /v1/watches`, `PUT/DELETE /v1/watches/{login}/{reward}`, `DELETE /v1/watches/{login}`.
+- Списки и watches: `GET /v1/lists`, `PUT /v1/lists/{login}`, `POST /v1/lists/import`, `GET/POST /v1/lists/white-dates`, `GET /v1/watches`, `PUT/DELETE /v1/watches/{login}/{reward}`, `DELETE /v1/watches/{login}`.
 - Каналы и настройки: `GET /v1/channels`, `POST /v1/channels`, `GET/PATCH/DELETE /v1/channels/{login}`, `GET/PATCH /v1/channels/{login}/notifications`, `GET/PATCH /v1/settings`.
 - Майнер, архивы и диагностика: `GET /v1/miner/logs`, `POST /v1/miner/restart`, `POST /v1/refresh`, `GET /v1/archives`, `POST /v1/archives/prepare`, `POST /v1/archives/delete`, `GET /v1/diagnostics`, `GET /v1/snapshots`, `GET /v1/online`.
+- Пакетные запросы: `POST /v1/lists/batch`, `POST /v1/batch`.
 
 `GET /v1/miner/logs?source=docker|file&lines=N` отдаёт от 1 до 2000 строк лога контейнера или активного файла. Логи могут содержать секреты, не пересылайте их без проверки.
+
+`GET /v1/lists/white-dates` только читает БД и возвращает даты добавления white-каналов: `{"login":{"added_at":"...","seq":1}}`; без данных — `{}`.
+
+### Пакетные запросы
+
+`POST /v1/lists/batch` требует `X-Profile-Id` и принимает от 1 до 500 операций:
+
+```json
+{"operations":[{"login":"nick","list":"white","operation_id":"..."}]}
+```
+
+`list` — `"white"`, `"black"` или `null`. Логины и `operation_id` в пакете должны быть уникальны. Весь пакет проверяется до любых изменений, а новые операции применяются одной транзакцией SQLite; при переводе в `black` все каналы удаляются из `run.py` за одну in-place перезапись с откатом при ошибке БД. Операции идемпотентны: повтор `operation_id` с тем же `(login, list)` возвращает `applied:false` без побочных эффектов, а тот же `operation_id` для другой цели — `409`. Ответ `200`: `{"ok":true,"results":[{"operation_id":"...","login":"...","list":"white","applied":true}]}` в порядке запроса.
+
+`POST /v1/batch` принимает от 1 до 50 независимых запросов:
+
+```json
+{"requests":[{"id":"a","method":"GET","path":"/v1/lists"}]}
+```
+
+`method` — `GET`, `POST`, `PUT`, `PATCH` или `DELETE`; `path` только `/v1/...`, вложенные `/v1/batch` и `/v1/lists/batch` запрещены; `body` — необязательный объект; `id` уникальны. Внешний запрос один раз проходит авторизацию и блокировку профиля, пункты выполняются последовательно в порядке запроса с проверками `X-Profile-Id` как у прямых вызовов. Ошибка одного пункта не отменяет остальные. Ответ `200`: `{"results":[{"id":"a","status":200,"body":{...}}]}`, ошибки в пункте имеют `status` и `body:{"error":"..."}`. Внешний `200` означает только, что пакет обработан: ориентируйтесь на `status` каждого пункта. `202` (и `status: "requested"`/`"queued"` в теле) означает, что операция принята асинхронно, а не завершена.
 
 ## Обновление и резервные копии
 
@@ -168,7 +200,9 @@ cd /root/twitch_notif
 ./i.sh
 ```
 
-Вручную: `git pull`, затем `docker compose up -d --build --no-deps --force-recreate twitch-points-bot`. `--build` нужен, если менялись `Dockerfile`, `requirements.txt` или базовый образ. `.env`, `data/` и майнер не затрагиваются.
+Вручную: `git pull`, затем `docker compose config -q`, затем `docker compose up -d --build --no-deps --force-recreate twitch-points-bot` и проверка healthcheck (`docker compose ps` до статуса `healthy`). `./i.sh` делает эти шаги сам, включая проверку `.env` и ожидание готовности с ограниченным таймаутом. `--build` нужен, если менялись `Dockerfile`, `requirements.txt` или базовый образ. `.env`, `data/` и майнер не затрагиваются.
+
+Логи контейнера ограничены ротацией `json-file` (файл до 10 МиБ, до 5 файлов), поэтому старые логи не займут весь диск.
 
 Удалить контейнер бота, сохранив `./data`:
 
@@ -200,6 +234,7 @@ docker compose start twitch-points-bot
 ## Ограничения и безопасность
 
 - Docker socket. Контейнеру бота нужен `/var/run/docker.sock`, чтобы читать логи и перезапускать майнер. Доступ к сокету равен доступу к Docker-демону хоста: ограничивайте права на сокет (docker group или ACL), не давайте его недоверенным контейнерам, держите API только на `127.0.0.1` и храните `.env`, `BOT_TOKEN`, `MINER_API_KEY`, `data/` и логи майнера в тайне.
+- Запуск контейнера. `compose.yaml` держит корневую файловую систему `read_only`, монтирует `/tmp` как tmpfs с `noexec,nosuid,nodev`, сбрасывает все capabilities, включает `no-new-privileges` и ограничивает число процессов. Базовый Python-образ закреплён по digest; apt-пакет `docker-cli` не закреплён по версии, поэтому пересборка образа подтягивает текущую версию пакета. Пользователь контейнера не меняется: доступ к Docker определяется правами на сокет хоста.
 - Правка `run.py`. Бот меняет `/miner-config/run.py` на месте, потому что майнер монтирует файл по inode. Запись защищена блокировкой и откатом, но не атомарна: при сбое возможен повреждённый файл, поэтому держите резервную копию `run.py`. После правок перезапускайте майнер.
 - Userscript. Скрипт меняет DOM Twitch и хранит ключ в Tampermonkey; чужие скрипты или изменения страницы могут влиять на интерфейс. Удалённый API допускается только по HTTPS, отправка ключа на `twitch.tv` и `*.twitch.tv` запрещена, но произвольный HTTPS-сервер считается доверенным. Ставьте только проверенные версии userscript.
 - Формат лога. Майнер не использует официальное API Twitch, поэтому формат лога может измениться. При ротации часть строк между проверками теряется, архивы не читаются. При ошибке доставки в Telegram уведомление может прийти повторно (окно до 120 секунд); данные о покупке наград и точные баллы могут отставать.
@@ -209,9 +244,12 @@ docker compose start twitch-points-bot
 В боте откройте «Настройки → Диагностика»: там состояние сбора, время, счётчик ошибок, размер очереди и копируемый отчёт без строк лога и токенов. Состояние процессов:
 
 ```bash
-docker compose ps
+docker compose ps -a
+docker inspect --format '{{.State.Health.Status}}' "$(docker compose ps -q twitch-points-bot)"
 docker compose logs --tail 30 twitch-points-bot
 ```
+
+`STATUS healthy` — контейнер и API готовы; `starting` — идёт проверка; `unhealthy` или `exited` — смотрите логи (не публикуйте их: в DEBUG-логе майнера могут быть секреты). `./i.sh` при ошибке сам выводит последние логи, заменяя значения `BOT_TOKEN`, `TELEGRAM_USER_ID` и `MINER_API_KEY` из `.env` на `[REDACTED]`.
 
 Если лог не читается, проверьте `MINER_CONTAINER`, наличие активного `.log` в `/usr/src/app/logs/`, `python` внутри контейнера майнера, права на `docker.sock` у контейнера бота и смонтированный `run.py`. Не публикуйте сырые логи майнера: в `DEBUG`-логе могут быть секреты.
 
@@ -228,11 +266,14 @@ curl -sS -H "X-API-Key: $MINER_API_KEY" http://127.0.0.1:8765/v1/channels
 
 ```bash
 python3 -m unittest discover -s tests -v
+node tests/test_userscript_api.mjs
 python3 -m py_compile $(find app -name '*.py')
+node --check userscript/tampermonkey_script.js userscript/twh_libs.js
+bash -n i.sh
 docker compose config -q
 ```
 
-Тесты используют только стандартную библиотеку Python; `tests/` не импортирует Telegram runtime (`python-telegram-bot`).
+Тесты используют только стандартную библиотеку Python; `tests/` не импортирует Telegram runtime (`python-telegram-bot`). Проверка userscript `node tests/test_userscript_api.mjs` требует Node.js и не ставит дополнительных зависимостей.
 
 ## Лицензия
 
