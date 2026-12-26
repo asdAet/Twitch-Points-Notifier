@@ -1,6 +1,30 @@
-.env
-data
-__pycache__
-*.pyc
+# Секреты и локальные данные не должны попадать в контекст сборки.
 .git
+.gitignore
+.env
+.env.*
+data/
+
+# Документация, тесты и клиент не нужны внутри образа бота.
 docs/
+tests/
+userscript/
+.superpowers/
+.vscode/
+.idea/
+
+# Кэши, временные файлы и редакторские артефакты.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.venv/
+venv/
+*.log
+*.tmp
+*.swp
+*~
+.DS_Store
+Thumbs.db

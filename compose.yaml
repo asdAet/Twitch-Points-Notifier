@@ -29,6 +29,43 @@ services:
       - no-new-privileges:true
 
     tmpfs:
-      - /tmp
+      - /tmp:rw,noexec,nosuid,nodev
 
     pids_limit: 128
+
+    stop_grace_period: 30s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+    healthcheck:
+      # Local authenticated readiness check: validates API, key and SQLite read path
+      # without exposing the key in the command or URL.
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import http.client
+          import os
+          import sys
+          try:
+              conn = http.client.HTTPConnection("127.0.0.1", 8765, timeout=4)
+              conn.request(
+                  "GET",
+                  "/v1/diagnostics",
+                  headers={"X-API-Key": os.environ["MINER_API_KEY"]},
+              )
+              response = conn.getresponse()
+              response.read()
+              conn.close()
+              sys.exit(0 if response.status == 200 else 1)
+          except Exception:
+              sys.exit(1)
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
