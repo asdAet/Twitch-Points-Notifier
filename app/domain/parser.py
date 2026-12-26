@@ -3,9 +3,10 @@ import ast, json, re
 from datetime import datetime
 
 from app import config as cfg
+from app.domain.events import BalanceEvent, SnapshotEvent
 
 STAMP = re.compile(r'^(\d{2}/\d{2}/\d{2} \d{2}:\d{2}:\d{2})')
-LOGIN = re.compile(r'^[a-zA-Z0-9_]{1,25}$')
+LOGIN = re.compile(r'^[a-zA-Z0-9_]{1,%d}$' % cfg.LOGIN_MAX_LENGTH)
 
 def parse(line):
     try:
@@ -43,13 +44,15 @@ def parse(line):
                     rewards.append((str(rid),title,cost,int(enabled),int(paused),int(in_stock)))
                 else:
                     rewards.append((str(rid),title,cost,int(enabled)))
-            return ('snapshot',str(cid),login.lower(),balance,rewards,stamp)
+            return SnapshotEvent(
+                'snapshot', str(cid), login.lower(), balance, rewards, stamp
+            )
         if 'Received: ' in line and 'community-points-user-v1.' in line:
             outer=json.loads(line.split('Received: ',1)[1]); inner=json.loads(outer['data']['message'])
             if inner.get('type') not in ('points-earned','points-spent'): return None
             data=inner['data']; balance=data['balance']; cid=balance.get('channel_id') or data.get('channel_id'); n=balance.get('balance')
             if cid is None or type(n) is not int or not 0 <= n <= 9223372036854775807: return None
-            return ('balance',str(cid),n,stamp)
+            return BalanceEvent('balance', str(cid), n, stamp)
     except (ValueError,TypeError,KeyError,AttributeError,SyntaxError,OverflowError,RecursionError):
         return None
     return None

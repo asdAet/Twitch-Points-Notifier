@@ -35,6 +35,42 @@ DEFAULT_REWARD_PRICE_GLOBAL = 'yes'
 # --- Наименее важные: косметика интерфейса ---
 TELEGRAM_PAGE_SIZE = 8
 
+
+# ===========================================================================
+# КОНТРАКТНЫЕ ЛИМИТЫ И ТАЙМАУТЫ
+# ===========================================================================
+# Shared by domain rules, infrastructure and adapters. Keep values in sync with
+# validation error texts and the userscript limits.
+
+LOGIN_MAX_LENGTH = 25
+OPERATION_ID_MAX_LENGTH = 128
+PROFILE_NAME_MAX_LENGTH = 80
+REWARD_ID_MAX_LENGTH = 200
+
+INTERVAL_MIN_SECONDS = 1
+INTERVAL_MAX_SECONDS = 999999999
+# Single confirmation token lifetime shared by HTTP, Telegram and collector.
+ARCHIVE_CONFIRM_TTL_SECONDS = 300
+AUTO_DELETE_INTERVAL_SECONDS = 1800
+NOTIFY_CLAIM_TIMEOUT_SECONDS = 120
+ONLINE_STATUS_TTL_SECONDS = 3600
+HEARTBEAT_MIN_STALE_SECONDS = 90
+HEARTBEAT_MAX_STALE_SECONDS = 86400
+BACKLOG_EVAL_SECONDS = 30
+
+BATCH_OPERATIONS_MAX = 500
+BATCH_REQUESTS_MAX = 50
+LIST_IMPORT_LIMIT = 1000
+LINES_MAX = 2000
+API_MAX_CONCURRENT_REQUESTS = 16
+API_BODY_LIMIT = 16384
+API_BATCH_BODY_LIMIT = 1048576
+
+DOCKER_TIMEOUT_SECONDS = 30
+COLLECTOR_DOCKER_TIMEOUT_SECONDS = 60
+DOCKER_OUTPUT_LIMIT = 2 * 1024 * 1024
+REMOTE_SCAN_OUTPUT_LIMIT = 4 * 1024 * 1024
+
 # ===========================================================================
 # ТЕКСТЫ
 # ===========================================================================
@@ -226,8 +262,6 @@ ARCHIVES_CONFIRM = (
     'Восстановление может быть невозможно.'
 )
 ARCHIVES_MORE = '\n... и ещё {count}'
-# Confirmation token lifetime; an older token is treated as expired.
-ARCHIVE_CONFIRM_TTL_SECONDS = 600
 
 DIAGNOSTICS_SCREEN = (
     '🔧 Диагностика\n'
@@ -452,9 +486,11 @@ PROFILE_CORRUPTED = 'Повреждён профиль. Переключение
 # Ошибки сервиса майнера (видны в Telegram и ответах API)
 # ---------------------------------------------------------------------------
 
+MINER_API_KEY_MISSING = 'MINER_API_KEY не задан'
 MINER_API_KEY_TOO_SHORT = 'MINER_API_KEY должен содержать не менее {min} символов'
 PROFILE_MISMATCH_MSG = 'Профиль изменился. Обновите скрипт и проверьте несохранённые изменения.'
 ERR_WRITE_VERIFICATION = 'Не удалось проверить запись; исходное содержимое восстановлено'
+ERR_FILE_ROLLBACK_FAILED = 'Не удалось восстановить исходное содержимое run.py после ошибки'
 ERR_INVALID_LOGIN = 'Некорректный логин Twitch: используйте 1–25 ASCII-букв, цифр или подчёркиваний'
 ERR_ENCODING = 'Кодировка исходника run.py не поддерживается для безопасного редактирования'
 ERR_INVALID_PYTHON = 'run.py не является корректным Python-кодом'
@@ -504,6 +540,16 @@ ERR_DATE_MIGRATION_CLOSED = 'Перенос старых дат закрыт п�
 ERR_EXPECTED_LIST_VALUE = 'Ожидался список: white, black или null'
 ERR_INVALID_OPERATION_ID = 'Некорректный operation_id'
 ERR_OPERATION_REUSED = 'operation_id уже использован'
+ERR_BATCH_OPERATIONS = 'Ожидался список operations от 1 до 500 элементов'
+ERR_BATCH_OPERATION = 'Операция должна содержать только login, list и operation_id'
+ERR_BATCH_DUPLICATE_LOGINS = 'Повторяющиеся логины в пакете операций'
+ERR_BATCH_DUPLICATE_IDS = 'Повторяющиеся operation_id в пакете операций'
+ERR_BATCH_REQUESTS = 'Ожидался список requests от 1 до 50 элементов'
+ERR_BATCH_REQUEST = 'Запрос должен содержать только id, method, path и body'
+ERR_BATCH_METHOD = 'Некорректный метод запроса в пакете'
+ERR_BATCH_PATH = 'Некорректный путь запроса в пакете'
+ERR_BATCH_DUPLICATE_REQUEST_IDS = 'Повторяющиеся id запросов в пакете'
+ERR_BATCH_BODY = 'Тело запроса в пакете должно быть JSON-объектом'
 ERR_EXPECTED_LISTS = 'Ожидались массивы white и black'
 ERR_LIST_LIMIT = 'Ожидались списки не длиннее 1000 элементов'
 ERR_DUPLICATE_NAMES = 'Повторяющиеся или пересекающиеся имена'
