@@ -6,57 +6,50 @@ import sys
 import time
 
 from app import config as cfg
+from app import runtime
+from app.bootstrap import lifecycle
 
-# Базовые переменные, без которых ломается интерпретатор, локаль, прокси и TLS.
-BASE_ENV_PREFIXES = (
-    'PATH', 'HOME', 'LANG', 'LC_', 'TZ', 'PYTHON', 'SSL_',
-    'REQUESTS_', 'CURL_', 'NO_PROXY', 'no_proxy',
-    'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY',
-    'http_proxy', 'https_proxy', 'all_proxy',
-)
 # HTTP API не нужны BOT_TOKEN/TELEGRAM_USER_ID: они остаются только у launcher.
-MINER_API_ENV = (
-    'MINER_API_KEY', 'BOT_DB', 'MINER_CONFIG', 'MINER_CONTAINER',
-    'MINER_LOG_PATH', 'LOG_RETENTION_DAYS', 'MINER_SYNC_INTERVAL',
-)
+MINER_API_ENV = runtime.API_ENV
 
 
-def _filtered_env(allowed):
-    """Return os.environ restricted to base keys plus explicitly allowed names."""
-    return {
-        key: value
-        for key, value in os.environ.items()
-        if key in allowed or any(key.startswith(prefix) for prefix in BASE_ENV_PREFIXES)
-    }
+def main():
+    lifecycle.set_private_umask()
 
+    from app.infrastructure.storage import Storage
+    Storage(runtime.bot_db())
 
-os.umask(0o077)
-children=[]
-stopping=False
-result=1
-
-def stop(signum, frame):
-    global stopping
-    stopping=True
-
-signal.signal(signal.SIGTERM,stop)
-signal.signal(signal.SIGINT,stop)
-try:
     from app.services import profiles
-    with profiles.lock(): profiles.recover()
-    # launcher получает полное окружение: ему нужны BOT_TOKEN и TELEGRAM_USER_ID,
-    # он сам фильтрует окружение для collector и Telegram-бота.
-    children.append(subprocess.Popen([sys.executable,'-u','-m','app.bootstrap.launcher']))
-    children.append(subprocess.Popen([sys.executable,'-u','-m','app.interfaces.http.server'],env=_filtered_env(MINER_API_ENV)))
-    while not stopping and all(child.poll() is None for child in children):
-        time.sleep(0.25)
-    result=0 if stopping else 1
-    if not stopping: print(cfg.SUPERVISOR_STOPPED,flush=True)
-finally:
-    for child in children:
-        if child.poll() is None: child.terminate()
-    for child in children:
-        try: child.wait(timeout=12)
-        except subprocess.TimeoutExpired:
-            child.kill(); child.wait()
-sys.exit(result)
+    with profiles.lock():
+        profiles.recover()
+
+    state = lifecycle.StopState()
+    lifecycle.install_stop_signals(state.handle)
+    result = 1
+
+    with lifecycle.supervise_children(12) as children:
+        # launcher получает только нужные ему переменные: он сам фильтрует
+        # окружение для collector и Telegram-бота.
+        children.append(
+            subprocess.Popen(
+                [sys.executable, '-u', '-m', 'app.bootstrap.launcher'],
+                env=runtime.role_env('launcher'),
+            )
+        )
+        children.append(
+            subprocess.Popen(
+                [sys.executable, '-u', '-m', 'app.interfaces.http.server'],
+                env=runtime.filtered_env(MINER_API_ENV),
+            )
+        )
+        while (not state.stopping
+               and all(child.poll() is None for child in children)):
+            time.sleep(0.25)
+        result = 0 if state.stopping else 1
+        if not state.stopping:
+            print(cfg.SUPERVISOR_STOPPED, flush=True)
+    raise SystemExit(result)
+
+
+if __name__ == '__main__':
+    main()
