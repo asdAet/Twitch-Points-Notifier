@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Twitch Watchlist
 // @namespace    twitch-watchlist-local
-// @version      1.8.6
+// @version      1.9.0
 // @description  Подсветка сохранённых каналов и удобное управление списком.
 // @match        https://www.twitch.tv/*
 // @match        https://twitch.tv/*
@@ -44,8 +44,27 @@
     D1();
     (() => {
       "use strict";
-      const TWH_VERSION = "1.8.6";
+      const TWH_VERSION = "1.9.0";
       if (document.getElementById("twh-host")) return;
+      // BEGIN shared login helpers
+      const LOGIN_RE = /^[a-z0-9_]{1,25}$/;
+      function normalizeLogin(value) {
+        return String(value || "").trim().replace(/^@/, "").toLowerCase();
+      }
+      function isValidLogin(value) {
+        return LOGIN_RE.test(String(value || ""));
+      }
+      function loginOrNull(value) {
+        const login = normalizeLogin(value);
+        return isValidLogin(login) ? login : null;
+      }
+      function loginFromPath(pathname) {
+        const match = /^\/([^/]+)\/?$/.exec(String(pathname || ""));
+        if (!match) return null;
+        const login = match[1].toLowerCase();
+        return isValidLogin(login) ? login : null;
+      }
+      // END shared login helpers
       let t = "twh.nick.",
         e = "twh.black.nick.",
         l = "twh.signal",
@@ -149,8 +168,7 @@
       }
 
       function N(b) {
-        let E = b.trim().replace(/^@/, "").toLowerCase();
-        return /^[a-z0-9_]{1,25}$/.test(E) ? E : null
+        return loginOrNull(b)
       }
 
       function R(b) {
@@ -170,60 +188,34 @@
         return kind === 'white' ? apiIntegration.sortedWhite(names) : names.sort((a,b)=>a.localeCompare(b));
       }
       function M(b, E = "white") {
-        let _ = 0,
-          z = 0,
-          D = 0,
-          H = [],
-          J = !1;
         if (!v) return {
-          added: _,
-          duplicates: z,
-          overlap: D,
-          invalid: H,
+          added: 0,
+          duplicates: 0,
+          overlap: 0,
+          invalid: [],
           failed: !0
         };
-        let ot = R(E),
-          I = R(E === "black" ? "white" : "black"),
-          bt = O(E),
-          fe = O(E === "black" ? "white" : "black");
-        try {
-          for (let U of b) {
-            if (!U.trim()) continue;
-            let L = N(U);
-            if (!L) {
-              H.push(U.trim());
-              continue
-            }
-            if (ot.has(L) || GM_getValue(bt + L, !1) === !0) {
-              ot.add(L), z++;
-              if (I.has(L) || GM_getValue(fe + L, !1) === !0) {D++; GM_setValue(fe + L, !1); I.delete(L); apiIntegration.enqueueList(L, E); p(); Ye();}
-              continue
-            }(I.has(L) || GM_getValue(fe + L, !1) === !0) && (D++, GM_setValue(fe + L, !1), I.delete(L)), GM_setValue(bt + L, !0), ot.add(L), E === "white" ? markWhiteAdded(L) : forgetWhiteOrder(L), apiIntegration.enqueueList(L, E), _++
-          }
-          _ && (p(), Ye())
-        } catch (U) {
-          if (J = !0, f("\u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u0435 \u043D\u0438\u043A\u043E\u0432", U), _) {
-            try {
-              p()
-            } catch {}
-            Ye()
-          }
+        const changes = [];
+        for (const U of b) {
+          if (!U || !U.trim()) continue;
+          changes.push({login: U, list: E});
         }
-        return A("\u0421\u041F\u0418\u0421\u041E\u041A", `${E}: \u0434\u043E\u0431\u0430\u0432\u043B\u0435\u043D\u043E ${_}; \u0434\u0443\u0431\u043B\u0438\u043A\u0430\u0442\u043E\u0432 ${z}; \u043D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0445 ${H.length}.`), ll(), h(), {
-          added: _,
-          duplicates: z,
-          overlap: D,
-          invalid: H,
-          failed: J
-        }
+        const result = apiIntegration.applyListChanges(changes);
+        A("\u0421\u041F\u0418\u0421\u041E\u041A", `${E}: \u0434\u043E\u0431\u0430\u0432\u043B\u0435\u043D\u043E ${result.added}; \u0434\u0443\u0431\u043B\u0438\u043A\u0430\u0442\u043E\u0432 ${result.duplicates}; \u043D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0445 ${result.invalid.length}.`);
+        return {
+          added: result.added,
+          duplicates: result.duplicates,
+          overlap: result.overlap,
+          invalid: result.invalid,
+          failed: result.failed
+        };
       }
 
       function B(b, E = "white") {
-        if (v) try {
-          return GM_setValue(O(E) + b, !1), R(E).delete(b), E === "white" && forgetWhiteOrder(b), apiIntegration.enqueueList(b, null), p(), A("\u0421\u041F\u0418\u0421\u041E\u041A", `\u0423\u0434\u0430\u043B\u0435\u043D\u0438\u0435 \u0438\u0437 ${E}.`), Ye(), ll(), h(), !0
-        } catch (_) {
-          return f("\u0423\u0434\u0430\u043B\u0435\u043D\u0438\u0435 \u043D\u0438\u043A\u0430", _), Ye(), ll(), h(), !1
-        }
+        if (!v) return !1;
+        const result = apiIntegration.applyListChanges([{login: b, list: null}]);
+        if (!result.failed) A("\u0421\u041F\u0418\u0421\u041E\u041A", `\u0423\u0434\u0430\u043B\u0435\u043D\u0438\u0435 \u0438\u0437 ${E}.`);
+        return !result.failed;
       }
 
       function x(b) {
@@ -260,10 +252,8 @@
         try {
           let E = new URL(b.href, location.href);
           if (!/^(?:www\.|m\.)?twitch\.tv$/i.test(E.hostname)) return null;
-          let _ = E.pathname.match(/^\/([a-z0-9_]{1,25})\/?$/i);
-          if (!_) return null;
-          let z = _[1].toLowerCase();
-          return ye.has(z) ? null : z
+          let z = loginFromPath(E.pathname);
+          return z && !ye.has(z) ? z : null
         } catch {
           return null
         }
@@ -352,16 +342,14 @@
       let Bd = location.pathname;
 
       function qo() {
-        let b = location.pathname.match(/^\/([a-z0-9_]{1,25})\/?$/i);
-        if (!b) return null;
-        let E = b[1].toLowerCase();
-        return ye.has(E) ? null : E
+        let E = loginFromPath(location.pathname);
+        return E && !ye.has(E) ? E : null
       }
 
       function ll() {
         if (S) {
           if (!S.host.isConnected || !S.anchor.isConnected || qo() !== S.name || ae(S.anchor) !== S.name) {
-            S.host.remove(), S = null;
+            S.unsubscribe(), S.host.remove(), S = null;
             return
           }
           if (S.minerDot) {
@@ -377,22 +365,9 @@
 
       function U1(b, E) {
         if (!v) return !1;
-        let _ = R(E),
-          z = R(E === "white" ? "black" : "white"),
-          D = O(E) + b,
-          H = O(E === "white" ? "black" : "white") + b,
-          J = !1;
-        try {
-          return GM_getValue(D, !1) !== !0 && (GM_setValue(D, !0), J = !0), _.add(b), GM_getValue(H, !1) === !0 && (GM_setValue(H, !1), J = !0), z.delete(b), J && (apiIntegration.enqueueList(b, E), p(), Ye()), A("\u0421\u041F\u0418\u0421\u041E\u041A", `\u041F\u0435\u0440\u0435\u043D\u043E\u0441 ${b} \u0432 ${E}.`, !0), ll(), h(), !0
-        } catch (ot) {
-          if (f("\u041F\u0435\u0440\u0435\u043D\u043E\u0441 \u043C\u0435\u0436\u0434\u0443 \u0441\u043F\u0438\u0441\u043A\u0430\u043C\u0438", ot), J) {
-            try {
-              p()
-            } catch {}
-            Ye()
-          }
-          return ll(), h(), !1
-        }
+        const result = apiIntegration.applyListChanges([{login: b, list: E}]);
+        if (!result.failed) A("\u0421\u041F\u0418\u0421\u041E\u041A", `\u041F\u0435\u0440\u0435\u043D\u043E\u0441 ${b} \u0432 ${E}.`, !0);
+        return !result.failed;
       }
 
       function H1(b, E) {
@@ -408,15 +383,29 @@
         H.className = "controls";
         let J = document.createElement("span");
         J.className = "status", J.setAttribute("role", "status");
+        let actionMessage = "";
+        const renderStatus = () => {
+          const listState = apiIntegration.listStatus();
+          const showListAlert = listState.phase === "error" || listState.phase === "unconfigured" || listState.phase === "other-profile";
+          J.textContent = showListAlert ? listState.text : actionMessage;
+        };
+        const unsubscribe = apiIntegration.onListStateChange(renderStatus);
+        renderStatus();
         let ot = {};
         for (let I of ["white", "black"]) {
           let bt = document.createElement("button");
           bt.type = "button", bt.dataset.kind = I, bt.title = I === "white" ? "\u041F\u0435\u0440\u0435\u043D\u0435\u0441\u0442\u0438 \u043A\u0430\u043D\u0430\u043B \u0432 whitelist" : "\u041F\u0435\u0440\u0435\u043D\u0435\u0441\u0442\u0438 \u043A\u0430\u043D\u0430\u043B \u0432 blacklist", bt.setAttribute("aria-label", bt.title), bt.addEventListener("click", fe => {
             if (fe.preventDefault(), fe.stopPropagation(), qo() !== E || ae(b) !== E) {
-              J.textContent = "\u041A\u0430\u043D\u0430\u043B \u0438\u0437\u043C\u0435\u043D\u0438\u043B\u0441\u044F. \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0443.";
+              actionMessage = "\u041A\u0430\u043D\u0430\u043B \u0438\u0437\u043C\u0435\u043D\u0438\u043B\u0441\u044F. \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0443.";
+              renderStatus();
               return
             }
-            J.textContent = "", U1(E, I) || (J.textContent = "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0441\u043F\u0438\u0441\u043A\u0438.")
+            actionMessage = "";
+            renderStatus();
+            if (!U1(E, I)) {
+              actionMessage = "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0441\u043F\u0438\u0441\u043A\u0438.";
+              renderStatus();
+            }
           }), ot[I] = bt, H.append(bt)
         }
         let minerDot=document.createElement("span"); minerDot.setAttribute("role","img"); minerDot.tabIndex=0; H.append(minerDot);
@@ -426,7 +415,8 @@
           name: E,
           buttons: ot,
           status: J,
-          minerDot
+          minerDot,
+          unsubscribe
         }, ll(), apiIntegration.refreshMiner(), A("\u0418\u041D\u0422\u0415\u0420\u0424\u0415\u0419\u0421", `\u041A\u043D\u043E\u043F\u043A\u0438 \u043A\u0430\u043D\u0430\u043B\u0430 ${E} \u0434\u043E\u0431\u0430\u0432\u043B\u0435\u043D\u044B.`, !0)
       }
 
@@ -1054,7 +1044,7 @@ input[type=range]{display:block;width:100%;height:32px;margin:4px 0;accent-color
         kind: b,
         version: E
       }) {
-        let [_, z] = (0, g.useState)(""), [D, H] = (0, g.useState)(""), [J, ot] = (0, g.useState)(0), [I, bt] = (0, g.useState)(""), [fe, U] = (0, g.useState)(""), L = (0, g.useMemo)(() => sortedList(b), [b, E]), _t = (0, g.useMemo)(() => L.filter(Vt => Vt.includes(D.trim().toLowerCase())), [L, D]), mt = (0, g.useMemo)(() => { const cur = qo(); return _t.slice().sort((a,c)=>(+(cur===c.toLowerCase())-+(cur===a.toLowerCase()))||0); }, [_t, E]), q = Vt => {
+        let [_, z] = (0, g.useState)(""), [D, H] = (0, g.useState)(""), [J, ot] = (0, g.useState)(0), [I, bt] = (0, g.useState)(""), [fe, U] = (0, g.useState)(""), [listState, setListState] = (0, g.useState)(() => apiIntegration.listStatus()), L = (0, g.useMemo)(() => sortedList(b), [b, E]), _t = (0, g.useMemo)(() => L.filter(Vt => Vt.includes(D.trim().toLowerCase())), [L, D]), mt = (0, g.useMemo)(() => { const cur = qo(); return _t.slice().sort((a,c)=>(+(cur===c.toLowerCase())-+(cur===a.toLowerCase()))||0); }, [_t, E]), q = Vt => {
           if (Vt.preventDefault(), !_.trim()) {
             bt("\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043D\u0438\u043A.");
             return
@@ -1063,7 +1053,10 @@ input[type=range]{display:block;width:100%;height:32px;margin:4px 0;accent-color
           bt(Ld(Cu)), !Cu.invalid.length && !Cu.failed && z("")
         }, ya = document.querySelectorAll(`[${yt}="${b}"]`).length;
         (0, g.useEffect)(() => { if(b === "white") apiIntegration.refreshMiner(); }, [b]);
-        return g.default.createElement(g.default.Fragment, null, b === "white" && apiIntegration.minerError() && g.default.createElement("div",{className:"notice error",role:"alert"},apiIntegration.minerError()), apiIntegration.listError() && g.default.createElement("div",{className:"notice error",role:"alert"},apiIntegration.listError()), g.default.createElement("form", {
+        (0, g.useEffect)(() => apiIntegration.onListStateChange(setListState), []);
+        const listAlert = listState.phase === "error" || listState.phase === "unconfigured";
+        const listNotice = listState.phase === "syncing" || listState.phase === "pending" || listState.phase === "other-profile";
+        return g.default.createElement(g.default.Fragment, null, b === "white" && apiIntegration.minerError() && g.default.createElement("div",{className:"notice error",role:"alert"},apiIntegration.minerError()), listAlert && g.default.createElement("div",{className:"notice error",role:"alert"},listState.text), listNotice && g.default.createElement("div",{className:"notice",role:"status"},listState.text), g.default.createElement("form", {
           onSubmit: q
         }, g.default.createElement("label", {
           className: "sr-only",
@@ -1336,6 +1329,12 @@ example_channel`,
       }
       function twhSameBind(a,b){return !!a&&!!b&&a.code===b.code&&a.ctrl===b.ctrl&&a.alt===b.alt&&a.shift===b.shift&&a.meta===b.meta}
       function twhBindNotify(message){window.dispatchEvent(new CustomEvent('twh-keybinds-recording',{detail:message||''}))}
+      function twhIsEditableTarget(e){
+        if(!e)return false;
+        const path=typeof e.composedPath==='function'?e.composedPath():[];
+        const nodes=[e.target,...(Array.isArray(path)?path:[])];
+        return nodes.some(node=>node instanceof Element&&(node.matches('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')||node.isContentEditable===true));
+      }
       function twhHandleBind(e){
         if(twhBindRecording){
           e.preventDefault();e.stopImmediatePropagation();
@@ -1349,7 +1348,7 @@ example_channel`,
           cfg[twhBindRecording]=bind;twhBindRecording=null;twhSaveBinds(cfg);twhBindNotify('Бинд сохранён.');return;
         }
         if(e.repeat||e.isComposing||e.defaultPrevented)return;
-        if(e.composedPath().some(node=>node instanceof Element&&(node.matches('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')||node.isContentEditable)))return;
+        if(twhIsEditableTarget(e))return;
         const cfg=twhBindCfg();if(!cfg.enabled)return;
         const bind=twhBindFromEvent(e),action=['white','black','close'].find(k=>twhSameBind(cfg[k],bind));
         if(!action)return;
@@ -1358,6 +1357,7 @@ example_channel`,
       }
       document.addEventListener("keydown", b => {
         if(twhBindRecording){twhHandleBind(b);return}
+        if(twhIsEditableTarget(b))return;
         if(b.key === "Insert" && !b.repeat && !b.ctrlKey && !b.altKey && !b.metaKey && !b.shiftKey){b.preventDefault();b.stopPropagation();Lo();return}
         twhHandleBind(b);
       }, !0);
@@ -1479,9 +1479,20 @@ example_channel`,
       const apiIntegration=(()=>{
       // API integration. The miner is only changed by explicitly confirmed actions.
       const API_CONFIG='twh.api.config.v1', API_QUEUE='twh.api.queue.v1', API_SEED='twh.api.seed.v1';
-      let apiCache={}, apiSelections={}, retentionCache={}, syncBusy=false, syncMessage='', minerNames=null, minerError='', minerSequence=0;
-      let activeProfile=GM_getValue('twh.profile.active.v1',null);
+      const OP_PREFIX='twh.api.op.v2.';
       const RESTART_PENDING_KEY='twh.miner.restart-pending.v1';
+      const API_LOG_LIMIT=100, BATCH_LIMIT=50;
+      const API_SYNC_CHUNK=500, API_IMPORT_CHUNK=200;
+      const API_TIMEOUT_MS=15000, REFRESH_POLL_MS=60000;
+      const LOCAL_API_HOSTS=['localhost','127.0.0.1','[::1]'];
+      const CONFIG_REQUIRED_MESSAGE='Укажите адрес API и ключ в настройках';
+      let apiCache={}, apiSelections={}, retentionCache={}, syncBusy=false, syncInFlight=null, syncPending=false, syncError='', syncErrorScope='', listStateListeners=new Set(), listStateSnapshot='', minerNames=null, minerError='', minerSequence=0, refreshPollTimer=null;
+      let activeProfile=GM_getValue('twh.profile.active.v1',null);
+      function resetApiState({profileChanged=false,minerReset=false}={}){
+        apiCache={};apiSelections={};retentionCache={};
+        if(minerReset){lastDiagnostics=null;minerNames=null;minerError='';minerSequence++;}
+        if(profileChanged)window.dispatchEvent(new Event('twh-profile-changed'));
+      }
       function pendingProfileId(){return activeProfile===null||activeProfile===undefined?null:String(activeProfile)}
       function restartPendingState(){
         try{
@@ -1497,7 +1508,7 @@ example_channel`,
       }
       function markRestartRequired(logins){
         const cur=restartPendingState();
-        const add=(logins||[]).map(x=>String(x).toLowerCase()).filter(x=>/^[a-z0-9_]{1,25}$/.test(x));
+        const add=(logins||[]).map(x=>normalizeLogin(x)).filter(x=>isValidLogin(x));
         saveRestartPending({required:true,logins:[...new Set([...cur.logins,...add])]});
       }
       function removeRestartPendingLogin(login){
@@ -1515,8 +1526,10 @@ example_channel`,
         const cur=restartPendingState();
         return cur.required&&cur.logins.includes(String(login||'').toLowerCase());
       }
-      function getApiConfig(){ return GM_getValue(API_CONFIG,{url:'',key:''}) || {url:'',key:''}; }
-      const API_LOG_LIMIT=100;
+      function getApiConfig(){
+        const cfg=GM_getValue(API_CONFIG,{url:'',key:''});
+        return cfg&&typeof cfg==='object'&&!Array.isArray(cfg)?cfg:{url:'',key:''};
+      }
       let apiLog=[], apiLogSequence=0, lastDiagnostics=null;
       function apiHostLabel(cfg=getApiConfig()){
         if(!cfg||!cfg.url)return 'не настроен';
@@ -1543,14 +1556,17 @@ example_channel`,
         };
       }
       function debugInfo(){
-        const cfg=getApiConfig(),requests=apiLog.slice();
+        const cfg=getApiConfig(),requests=apiLog.slice(),listState=listStatus();
         return {
           version:TWH_VERSION,
           configured:!!(cfg.url&&cfg.key),
           host:apiHostLabel(cfg),
           activeProfile:activeProfile===null||activeProfile===undefined?null:String(activeProfile),
           syncBusy,
-          sync:syncMessage||'ещё не запускалась',
+          syncPending,
+          syncError:listState.error,
+          sync:listState.text,
+          listStatus:listState,
           pendingOps:pendingOps().length,
           restart:restartPendingState(),
           minerError,
@@ -1565,12 +1581,42 @@ example_channel`,
         const hostname=String(url.hostname||'').toLowerCase().replace(/^\[|\]$/g,'').replace(/\.$/,'');
         return hostname==='twitch.tv'||hostname.endsWith('.twitch.tv');
       }
-      function apiRequest(method,path,body,source='меню'){
-        const cfg=getApiConfig();
+      function validateConfig(cfg){
+        if(!cfg||typeof cfg.key!=='string'||!cfg.key)throw apiError(CONFIG_REQUIRED_MESSAGE,{kind:'config'});
+        return parseApiUrl(cfg.url);
+      }
+      function parseApiUrl(value){
+        let url;
+        try{url=new URL(String(value||''));}catch(e){throw apiError(CONFIG_REQUIRED_MESSAGE,{kind:'config'});}
+        if(!/^https?:$/.test(url.protocol)||url.username||url.password||url.search||url.hash)throw apiError(CONFIG_REQUIRED_MESSAGE,{kind:'config'});
+        if(isForbiddenApiHost(url))throw apiError('API-ключ нельзя отправлять на Twitch',{kind:'config'});
+        if(url.protocol!=='https:'&&!LOCAL_API_HOSTS.includes(url.hostname))throw apiError('Для удалённого сервера нужен HTTPS или SSH-туннель',{kind:'config'});
+        return url.href.replace(/\/$/,'');
+      }
+      function apiError(message,{status=null,kind='http',retryable=false}={}){
+        const error=new Error(String(message||'Ошибка API'));
+        error.status=status;
+        error.kind=kind;
+        error.retryable=retryable===true;
+        return error;
+      }
+      function normalizeApiError(err,fallbackKind='network'){
+        if(err&&typeof err.kind==='string'&&['config','network','timeout','abort','http','parse','batch'].includes(err.kind))return err;
+        return apiError(err&&err.message?err.message:String(err||'Ошибка API'),{status:err&&err.status!==undefined?err.status:null,kind:fallbackKind,retryable:false});
+      }
+      function requestStage(status,data){
+        if(Number(status)===202)return 'accepted';
+        const state=data&&typeof data==='object'?data.status:null;
+        return state==='requested'||state==='queued'?'accepted':'done';
+      }
+      function sendHttp(options){
+        const requestMethod=String(options.method||'GET').toUpperCase(), requestPath=String(options.path||''), requestSource=options.source||'меню';
+        const requestProfile=profileKey(options.profile===undefined?pendingProfileId():options.profile);
+        const requestBody=options.body;
+        const itemCount=Number.isFinite(options.items)?Number(options.items):null;
         const started=Date.now(), startedMs=performance.now();
-        const requestMethod=String(method||'GET').toUpperCase(), requestPath=String(path||'');
-        const requestProfile=activeProfile===null||activeProfile===undefined?null:String(activeProfile);
-        const requestSource=source||'меню';
+        let cfg, base;
+        try{cfg=getApiConfig();base=validateConfig(cfg);if(isForbiddenApiHost(new URL(base+requestPath)))throw apiError('API-ключ нельзя отправлять на Twitch',{kind:'config'});}catch(err){return Promise.reject(normalizeApiError(err,'config'));}
         return new Promise((resolve,reject)=>{
           let timer=null, finished=false, request;
           const finish=(ok,value,status=null)=>{
@@ -1587,22 +1633,206 @@ example_channel`,
               ok,
               status:numericStatus,
               durationMs:Math.max(0,Math.round(performance.now()-startedMs)),
-              error:ok?'':String(value&&value.message?value.message:value)
+              error:ok?'':String(value&&value.message?value.message:value),
+              ...(itemCount===null?{}:{items:itemCount})
             });
             ok?resolve(value):reject(value);
           };
-          try {
-            const url=new URL(cfg.url);
-            if(!cfg.key || !/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) throw Error('Укажите адрес API и ключ в настройках');
-            if(isForbiddenApiHost(url)) throw Error('API-ключ нельзя отправлять на Twitch');
-            if(url.protocol!=='https:' && !['localhost','127.0.0.1','[::1]'].includes(url.hostname)) throw Error('Для удалённого сервера нужен HTTPS или SSH-туннель');
-            const base=url.href.replace(/\/$/,'');
-            timer=setTimeout(()=>{const timeoutError=Error('Превышено время ожидания API');finish(false,timeoutError);if(request&&request.abort)request.abort()},15000);
-            request=GM_xmlhttpRequest({method:requestMethod,url:base+requestPath,anonymous:true,redirect:'error',headers:{'X-API-Key':cfg.key,'Content-Type':'application/json',...(activeProfile===null?{}:{'X-Profile-Id':String(activeProfile)})},data:body===undefined?undefined:JSON.stringify(body),
-              onload:r=>{ let data; try {data=JSON.parse(r.responseText);} catch {return finish(false,Error('API вернул некорректный JSON'),r.status);} if(r.status<200||r.status>=300) return finish(false,Error(`API ${r.status}: ${data&&data.error||'ошибка'}`),r.status); finish(true,data,r.status);},
-              onerror:()=>finish(false,Error('Нет соединения с API')),onabort:()=>finish(false,Error('Запрос отменён'))});
-          } catch(err){finish(false,err);}
+          try{
+            const headers={'X-API-Key':cfg.key,'Content-Type':'application/json'};
+            if(requestProfile!==null)headers['X-Profile-Id']=String(requestProfile);
+            timer=setTimeout(()=>{const timeoutError=apiError('Превышено время ожидания API',{kind:'timeout',retryable:true});finish(false,timeoutError);if(request&&request.abort)request.abort();},API_TIMEOUT_MS);
+            request=GM_xmlhttpRequest({method:requestMethod,url:base+requestPath,anonymous:true,redirect:'error',headers,data:requestBody===undefined?undefined:JSON.stringify(requestBody),
+              onload:r=>{let data=null,parseFailed=false;try{data=JSON.parse(r.responseText);}catch(e){parseFailed=true;}const status=Number.isFinite(Number(r.status))?Number(r.status):null;if(status===null||status<200||status>=300){const retryable=status!==null&&status>=500&&status<600;const detail=data&&data.error||(parseFailed?'некорректный JSON':'ошибка');return finish(false,apiError(status===null?`API: ${detail}`:`API ${r.status}: ${detail}`,{status,kind:'http',retryable}),status);}if(parseFailed)return finish(false,apiError('API вернул некорректный JSON',{status,kind:'parse'}),status);finish(true,{status,data},status);},
+              onerror:()=>finish(false,apiError('Нет соединения с API',{kind:'network',retryable:true})),onabort:()=>finish(false,apiError('Запрос отменён',{kind:'abort'}))});
+          }catch(err){finish(false,normalizeApiError(err,'network'));}
         });
+      }
+      const getDedupe=new Map();
+      let exclusiveDepth=0, exclusiveTail=Promise.resolve();
+      function settleJob(job,ok,value){
+        if(job.settled)return;
+        job.settled=true;
+        try{
+          if(job.onSettle)job.onSettle();
+        }finally{
+          ok?job.resolve(value):job.reject(value);
+        }
+      }
+      function failTakenJobs(jobs,error){
+        let normalized;
+        try{normalized=normalizeApiError(error,'network');}
+        catch(e){normalized=apiError('Ошибка обработки очереди API',{kind:'network'});}
+        for(const job of jobs){
+          try{settleJob(job,false,normalized);}catch(e){}
+        }
+      }
+      function successResult(status,data){return {status,data,stage:requestStage(status,data)};}
+      function chunkJobs(jobs){
+        const chunks=[];
+        for(let i=0;i<jobs.length;){
+          const first=jobs[i], chunk=[first]; i++;
+          while(i<jobs.length&&jobs[i].profile===first.profile&&chunk.length<BATCH_LIMIT){chunk.push(jobs[i]);i++;}
+          chunks.push(chunk);
+        }
+        return chunks;
+      }
+      function batchSource(jobs){
+        const first=jobs[0].source;
+        for(const job of jobs)if(job.source!==first)return 'batch';
+        return first;
+      }
+      function handleJobFailure(job,error,retryList){
+        if(retryList!==null&&job.attempt===0&&error.retryable){job.attempt=1;retryList.push(job);return;}
+        settleJob(job,false,normalizeApiError(error,'network'));
+      }
+      function validateBatchResponse(response,jobs){
+        const fail=()=>{throw apiError('Некорректный ответ пакетного API',{status:response&&response.status!==undefined?response.status:null,kind:'batch'});};
+        const data=response&&response.data;
+        if(!data||typeof data!=='object'||Array.isArray(data)||!Array.isArray(data.results)||data.results.length!==jobs.length)fail();
+        const expected=new Map(jobs.map((job,index)=>['r'+(index+1),index]));
+        if(expected.size!==jobs.length)fail();
+        const ordered=new Array(jobs.length).fill(null);
+        for(const item of data.results){
+          if(!item||typeof item!=='object'||Array.isArray(item))fail();
+          if(typeof item.id!=='string'||!expected.has(item.id))fail();
+          const index=expected.get(item.id);
+          if(ordered[index]!==null)fail();
+          if(typeof item.status!=='number'||!Number.isInteger(item.status)||item.status<100||item.status>599)fail();
+          if(!Object.prototype.hasOwnProperty.call(item,'body'))fail();
+          const body=item.body;
+          if(!body||typeof body!=='object'||Array.isArray(body))fail();
+          ordered[index]=item;
+        }
+        if(ordered.some(item=>item===null))fail();
+        return ordered;
+      }
+      async function sendJobsChunk(jobs,retryList){
+        if(jobs.length===1){
+          const job=jobs[0];
+          try{
+            const response=await sendHttp({method:job.method,path:job.path,body:job.body,source:job.source,profile:job.profile});
+            settleJob(job,true,successResult(response.status,response.data));
+          }catch(err){handleJobFailure(job,err,retryList);}
+          return;
+        }
+        const requests=jobs.map((job,index)=>{
+          const item={id:'r'+(index+1),method:job.method,path:job.path};
+          if(job.method!=='GET'&&job.body!==undefined)item.body=job.body;
+          return item;
+        });
+        let response;
+        try{
+          response=await sendHttp({method:'POST',path:'/v1/batch',body:{requests},source:batchSource(jobs),profile:jobs[0].profile,items:jobs.length});
+        }catch(err){
+          const error=normalizeApiError(err,'network');
+          for(const job of jobs)handleJobFailure(job,error,retryList);
+          return;
+        }
+        let items;
+        try{items=validateBatchResponse(response,jobs);}
+        catch(error){
+          for(const job of jobs)settleJob(job,false,error);
+          return;
+        }
+        for(let i=0;i<jobs.length;i++){
+          const job=jobs[i], item=items[i], numericStatus=item.status;
+          if(numericStatus>=200&&numericStatus<300){
+            settleJob(job,true,successResult(numericStatus,item.body));
+          }else{
+            const error=apiError(`API ${numericStatus}: ${item.body.error||'ошибка'}`,{status:numericStatus,kind:'http',retryable:numericStatus>=500&&numericStatus<600});
+            handleJobFailure(job,error,retryList);
+          }
+        }
+      }
+      async function processGetJobs(jobs){
+        let pending=jobs;
+        while(pending.length){
+          const retry=[];
+          for(const chunk of chunkJobs(pending))await sendJobsChunk(chunk,retry);
+          pending=retry;
+        }
+      }
+      async function processPostJobs(jobs){
+        for(const chunk of chunkJobs(jobs))await sendJobsChunk(chunk,null);
+      }
+      const getState={jobs:[],flushScheduled:false,running:null,processJobs:processGetJobs};
+      const postState={jobs:[],flushScheduled:false,running:null,processJobs:processPostJobs};
+      function scheduleFlush(state){
+        if(state.flushScheduled)return;
+        state.flushScheduled=true;
+        Promise.resolve().then(()=>{
+          state.flushScheduled=false;
+          if(exclusiveDepth>0||state.running)return;
+          const work=(async()=>{
+            await Promise.resolve();
+            try{
+              while(state.jobs.length&&exclusiveDepth===0){
+                const jobs=state.jobs;
+                state.jobs=[];
+                try{await state.processJobs(jobs);}
+                catch(error){failTakenJobs(jobs,error);}
+              }
+            }finally{
+              state.running=null;
+              if(state.jobs.length&&exclusiveDepth===0)scheduleFlush(state);
+            }
+          })();
+          state.running=work;
+        });
+      }
+      function enqueueGet(job){
+        const key=JSON.stringify([job.profile,job.path]);
+        const existing=getDedupe.get(key);
+        if(existing)return existing.promise;
+        let resolve,reject;
+        const promise=new Promise((res,rej)=>{resolve=res;reject=rej;});
+        const entry={promise,job:null};
+        job.resolve=resolve;job.reject=reject;job.onSettle=()=>{if(getDedupe.get(key)===entry)getDedupe.delete(key);};
+        entry.job=job;
+        getDedupe.set(key,entry);
+        getState.jobs.push(job);
+        scheduleFlush(getState);
+        return promise;
+      }
+      function enqueuePost(job){
+        return new Promise((resolve,reject)=>{
+          job.resolve=resolve;job.reject=reject;
+          postState.jobs.push(job);
+          scheduleFlush(postState);
+        });
+      }
+      function runExclusive(job){
+        const first=exclusiveDepth===0;
+        exclusiveDepth++;
+        let drainGets=[],drainPosts=[],activeGets=null,activePosts=null;
+        if(first){
+          drainGets=getState.jobs;getState.jobs=[];
+          drainPosts=postState.jobs;postState.jobs=[];
+          activeGets=getState.running;activePosts=postState.running;
+        }
+        const run=exclusiveTail.then(async()=>{
+          if(first){
+            if(activeGets){try{await activeGets;}catch(e){}}
+            if(activePosts){try{await activePosts;}catch(e){}}
+            if(drainGets.length){try{await processGetJobs(drainGets);}catch(error){failTakenJobs(drainGets,error);}}
+            if(drainPosts.length){try{await processPostJobs(drainPosts);}catch(error){failTakenJobs(drainPosts,error);}}
+          }
+          const response=await sendHttp({method:job.method,path:job.path,body:job.body,source:job.source,profile:job.profile});
+          return successResult(response.status,response.data);
+        });
+        exclusiveTail=run.then(()=>{},()=>{});
+        return run.finally(()=>{
+          exclusiveDepth--;
+          if(exclusiveDepth===0){scheduleFlush(getState);scheduleFlush(postState);}
+        });
+      }
+      function apiCall(method,path,body,source='меню',opts={}){
+        const requestMethod=String(method||'GET').toUpperCase(), requestPath=String(path||''), requestSource=source||'меню';
+        const job={method:requestMethod,path:requestPath,body,source:requestSource,profile:pendingProfileId(),attempt:0,settled:false};
+        if(opts&&opts.exclusive===true)return runExclusive(job);
+        if(requestMethod==='GET')return enqueueGet(job);
+        return enqueuePost(job);
       }
       function sameMinerNames(a,b){
         if(a===null||b===null)return a===b;
@@ -1613,82 +1843,417 @@ example_channel`,
       function notifyMinerChanged(){try{window.dispatchEvent(new Event('twh-miner-changed'))}catch(e){}}
       async function refreshMiner(){
         const id=++minerSequence;
-        try { const data=await apiRequest('GET','/v1/channels',undefined,'майнер'); if(!Array.isArray(data.channels))throw Error('Неожиданный формат каналов API'); const names=new Set(); for(const c of data.channels){if(typeof c.login!=='string')throw Error('Некорректный канал API');names.add(c.login.toLowerCase());} if(id===minerSequence){const changed=!sameMinerNames(minerNames,names);minerNames=names;minerError='';ll();h();if(changed)notifyMinerChanged();} }
+        try { const {data}=await apiCall('GET','/v1/channels',undefined,'майнер'); if(!Array.isArray(data.channels))throw Error('Неожиданный формат каналов API'); const names=new Set(); for(const c of data.channels){if(typeof c.login!=='string')throw Error('Некорректный канал API');names.add(c.login.toLowerCase());} if(id===minerSequence){const changed=!sameMinerNames(minerNames,names);minerNames=names;minerError='';ll();h();if(changed)notifyMinerChanged();} }
         catch(e){if(id===minerSequence){const changed=minerNames!==null;minerNames=null;minerError='Не удалось получить список майнера: '+e.message;ll();h();if(changed)notifyMinerChanged();}}
         const pending=restartPendingState();
         if(id===minerSequence&&pending.required&&pending.logins.length){
-          try { const online=await apiRequest('GET','/v1/online',undefined,'майнер'); const active=new Set((Array.isArray(online.channels)?online.channels:[]).map(c=>String(c.login||'').toLowerCase())); const left=pending.logins.filter(x=>!active.has(x)); if(left.length!==pending.logins.length){ if(left.length)saveRestartPending({required:true,logins:left}); else clearRestartPending(); } } catch(e){}
+          try { const {data:online}=await apiCall('GET','/v1/online',undefined,'майнер'); const active=new Set((Array.isArray(online.channels)?online.channels:[]).map(c=>String(c.login||'').toLowerCase())); const left=pending.logins.filter(x=>!active.has(x)); if(left.length!==pending.logins.length){ if(left.length)saveRestartPending({required:true,logins:left}); else clearRestartPending(); } } catch(e){}
         }
       }
-      const OP_PREFIX='twh.api.op.v2.';
+      function profileKey(value){return value===null||value===undefined?null:String(value)}
+      function sameProfileId(a,b){return profileKey(a)===profileKey(b)}
+      let opSequence=0;
+      function writePendingOp(op,key){
+        const record={id:op.id,login:op.login,list:op.list===undefined?null:op.list,profile:profileKey(op.profile),created:op.created===undefined?Date.now():op.created};
+        if(op.seq!==undefined) record.seq=op.seq;
+        GM_setValue(key||OP_PREFIX+record.id,record);
+      }
+      function allOpKeys(){return GM_listValues().filter(k=>k.startsWith(OP_PREFIX));}
       function pendingOps(){
-        return GM_listValues().filter(k=>k.startsWith(OP_PREFIX)).map(k=>({key:k,...GM_getValue(k,{})})).filter(x=>typeof x.id==='string'&&typeof x.login==='string').sort((a,b)=>(a.created||0)-(b.created||0)||a.id.localeCompare(b.id));
+        return allOpKeys().map(k=>({key:k,...GM_getValue(k,{})})).filter(x=>x.cancelled!==true&&typeof x.id==='string'&&typeof x.login==='string').sort((a,b)=>(a.created||0)-(b.created||0)||(a.seq||0)-(b.seq||0)||String(a.id).localeCompare(String(b.id)));
+      }
+      function listStatus(){
+        const cfg=getApiConfig();
+        const configured=!!(cfg&&cfg.url&&cfg.key);
+        const all=pendingOps(), pending=all.filter(op=>sameProfileId(op.profile,activeProfile)).length, otherPending=all.length-pending, syncing=syncBusy===true;
+        if(!configured) return {phase:'unconfigured',text:'Настройте API для синхронизации списков.',error:'',pending,otherPending,syncing};
+        if(syncing) return {phase:'syncing',text:'Синхронизация списков…',error:'',pending,otherPending,syncing};
+        const error=visibleSyncError();
+        if(error) return {phase:'error',text:error,error,pending,otherPending,syncing};
+        if(otherPending>0) return {phase:'other-profile',text:'Не удалось синхронизировать изменения других профилей. Выберите нужный профиль или удалите ожидающие изменения.',error:'',pending,otherPending,syncing};
+        if(pending>0) return {phase:'pending',text:'Синхронизация изменений…',error:'',pending,otherPending,syncing};
+        return {phase:'done',text:'Списки синхронизированы',error:'',pending,otherPending,syncing};
+      }
+      function notifyListStateChange(){
+        const state=listStatus(), snapshot=JSON.stringify(state);
+        if(snapshot===listStateSnapshot) return state;
+        listStateSnapshot=snapshot;
+        for(const listener of [...listStateListeners]){
+          try{listener({...state});}catch(err){console.error('[Twitch Watchlist] list state listener',err);}
+        }
+        return state;
+      }
+      function onListStateChange(listener){
+        if(typeof listener!=='function') return ()=>{};
+        listStateListeners.add(listener);
+        return ()=>{listStateListeners.delete(listener);};
+      }
+      function deletePendingKeys(keys=null,refresh=true){
+        const targets=keys===null||keys===undefined?allOpKeys():[...keys];
+        let deleted=false;
+        for(const key of targets){
+          if(typeof key!=='string'||!key.startsWith(OP_PREFIX)) continue;
+          try{GM_deleteValue(key);deleted=true;}
+          catch(err){
+            if(refresh){notifyListStateChange();ll();h();}
+            f('Удаление ожидающих изменений',err);
+            throw err;
+          }
+        }
+        if(deleted&&refresh){notifyListStateChange();ll();h();}
+        return deleted;
+      }
+      function discardPending(){
+        return deletePendingKeys(null);
+      }
+      function applyListChanges(changes){
+        const result={changed:false,failed:false,added:0,duplicates:0,overlap:0,removed:0,invalid:[],results:[]};
+        if(!v){result.failed=true;return result;}
+        const flagWrites=[],orderActions=[],opTargets=new Map();
+        const workingWhite=new Set(r),workingBlack=new Set(d);
+        const createdOpKeys=[],touchedFlags=new Map(),touchedOrders=new Map();
+        let writtenFlags=0,writtenOrders=0;
+        try{
+          const keysBefore=new Set(GM_listValues());
+          for(const key of keysBefore){
+            if(key.startsWith(t)&&GM_getValue(key,false)===true) workingWhite.add(key.slice(t.length));
+            if(key.startsWith(e)&&GM_getValue(key,false)===true) workingBlack.add(key.slice(e.length));
+          }
+          const queueFlag=(kind,login,on)=>{
+            flagWrites.push({kind,login,on});
+            if(kind==='white'){if(on)workingWhite.add(login);else workingWhite.delete(login);}
+            else {if(on)workingBlack.add(login);else workingBlack.delete(login);}
+          };
+          const queueOrder=(login,action)=>orderActions.push({login,action});
+          for(const change of Array.isArray(changes)?changes:[]){
+            const rawLogin=change&&change.login;
+            const trimmed=rawLogin===null||rawLogin===undefined?'':String(rawLogin).trim();
+            if(!trimmed) continue;
+            const login=loginOrNull(trimmed), requestedList=change&&change.list, validList=requestedList==='white'||requestedList==='black'||requestedList===null;
+            if(!login||!validList){
+              result.invalid.push(trimmed);
+              result.results.push({login:null,list:requestedList===undefined?null:requestedList,outcome:'invalid'});
+              continue;
+            }
+            const list=requestedList, wasWhite=workingWhite.has(login), wasBlack=workingBlack.has(login);
+            if(list===null){
+              if(!wasWhite&&!wasBlack){
+                queueOrder(login,'forget');
+                result.results.push({login,list:null,outcome:'noop'});
+                continue;
+              }
+              queueFlag('white',login,false);
+              queueFlag('black',login,false);
+              queueOrder(login,'forget');
+              result.removed++;
+              result.changed=true;
+              opTargets.set(login,null);
+              result.results.push({login,list:null,outcome:'removed'});
+              continue;
+            }
+            if(list==='white'){
+              if(wasWhite){
+                result.duplicates++;
+                result.results.push({login,list,outcome:'duplicate'});
+                if(wasBlack){
+                  result.overlap++;
+                  queueFlag('black',login,false);
+                  opTargets.set(login,list);
+                  result.changed=true;
+                }
+              } else {
+                result.added++;
+                if(wasBlack) result.overlap++;
+                queueFlag('black',login,false);
+                queueFlag('white',login,true);
+                queueOrder(login,'mark');
+                opTargets.set(login,list);
+                result.changed=true;
+                result.results.push({login,list,outcome:'added'});
+              }
+              continue;
+            }
+            if(wasBlack){
+              result.duplicates++;
+              result.results.push({login,list,outcome:'duplicate'});
+              if(wasWhite){
+                result.overlap++;
+                queueFlag('white',login,false);
+                queueOrder(login,'forget');
+                opTargets.set(login,list);
+                result.changed=true;
+              }
+            } else {
+              result.added++;
+              if(wasWhite) result.overlap++;
+              queueFlag('white',login,false);
+              queueOrder(login,'forget');
+              queueFlag('black',login,true);
+              opTargets.set(login,list);
+              result.changed=true;
+              result.results.push({login,list,outcome:'added'});
+            }
+          }
+          if(!flagWrites.length&&!orderActions.length&&!opTargets.size){
+            ll();
+            h();
+            notifyListStateChange();
+            return result;
+          }
+          for(const write of flagWrites){
+            const key=(write.kind==='white'?t:e)+write.login;
+            if(touchedFlags.has(key)) continue;
+            const had=keysBefore.has(key);
+            touchedFlags.set(key,{had,value:had?GM_getValue(key,undefined):undefined});
+          }
+          for(const action of orderActions){
+            if(touchedOrders.has(action.login)) continue;
+            const key=whiteOrderPrefix+action.login, had=keysBefore.has(key);
+            touchedOrders.set(action.login,{had,value:had?GM_getValue(key,null):null});
+          }
+          let commitError=null;
+          try{
+            for(const [login,list] of opTargets){
+              const id=crypto.randomUUID(), key=OP_PREFIX+id;
+              writePendingOp({id,login,list,profile:activeProfile,created:Date.now(),seq:++opSequence},key);
+              createdOpKeys.push(key);
+            }
+            for(const write of flagWrites){
+              GM_setValue((write.kind==='white'?t:e)+write.login,write.on);
+              writtenFlags++;
+            }
+            for(const action of orderActions){
+              if(action.action==='mark') markWhiteAdded(action.login);
+              else forgetWhiteOrder(action.login);
+              writtenOrders++;
+            }
+            for(const write of flagWrites){
+              if(write.kind==='white'){if(write.on)r.add(write.login);else r.delete(write.login);}
+              else {if(write.on)d.add(write.login);else d.delete(write.login);}
+            }
+          }catch(err){commitError=err;}
+          if(commitError){
+            const rollbackErrors=[];
+            const restore=fn=>{try{fn();}catch(err){rollbackErrors.push(err);f('Восстановление списков',err);}};
+            if(writtenOrders>0){
+              const logins=[...new Set(orderActions.slice(0,writtenOrders).map(action=>action.login))];
+              for(const login of logins){
+                const snap=touchedOrders.get(login);
+                if(snap.had) restore(()=>GM_setValue(whiteOrderPrefix+login,snap.value));
+                else restore(()=>forgetWhiteOrder(login));
+              }
+            }
+            if(writtenFlags>0){
+              const writtenKeys=new Set(flagWrites.slice(0,writtenFlags).map(write=>(write.kind==='white'?t:e)+write.login));
+              for(const key of writtenKeys){
+                const snap=touchedFlags.get(key);
+                if(snap.had) restore(()=>GM_setValue(key,snap.value));
+                else restore(()=>GM_deleteValue(key));
+              }
+            }
+            for(const key of createdOpKeys){
+              try{GM_deleteValue(key);}
+              catch(deleteErr){
+                rollbackErrors.push(deleteErr);
+                try{
+                  const record=GM_getValue(key,null);
+                  if(!record||typeof record!=='object') throw deleteErr;
+                  GM_setValue(key,{...record,cancelled:true});
+                }catch(neutralizeErr){
+                  if(neutralizeErr!==deleteErr) rollbackErrors.push(neutralizeErr);
+                  f('Отмена ожидающих изменений',neutralizeErr);
+                }
+              }
+            }
+            if(rollbackErrors.length){
+              result.rollbackFailed=true;
+              result.error='Не удалось откатить изменения: '+rollbackErrors.map(err=>err&&err.message?err.message:String(err)).join('; ');
+              f('Откат сохранения ников',rollbackErrors[0]);
+            }
+            result.failed=true;
+            f('Сохранение ников',commitError);
+          } else if(result.changed){p();Ye();}
+        }catch(err){
+          result.failed=true;
+          f('Сохранение ников',err);
+        }
+        ll();
+        h();
+        notifyListStateChange();
+        if(result.changed&&!result.failed) queuePendingSync();
+        return result;
+      }
+      function adoptPendingProfile(profile){
+        if(profile===null||profile===undefined) return;
+        let changed=false;
+        for(const op of pendingOps()){
+          if(op.profile!==null&&op.profile!==undefined) continue;
+          writePendingOp({id:op.id,login:op.login,list:op.list,profile,created:op.created,seq:op.seq},op.key);
+          changed=true;
+        }
+        if(changed) notifyListStateChange();
       }
       function migrateOldQueue(){
         const old=GM_getValue(API_QUEUE,{})||{};
+        let changed=false;
         for(const [login,list] of Object.entries(old)){
-          if(!/^[a-z0-9_]{1,25}$/.test(login)||!['white','black',null].includes(list)) continue;
+          if(!isValidLogin(login)||!['white','black',null].includes(list)) continue;
           const id='legacy-'+login+'-'+(list||'none');
-          GM_setValue(OP_PREFIX+id,{id,login,list,created:0});
+          writePendingOp({id,login,list,created:0});
+          changed=true;
         }
         if(Object.keys(old).length) GM_setValue(API_QUEUE,{});
+        if(changed) notifyListStateChange();
       }
-      function enqueueList(login,list){
-        const id=crypto.randomUUID();
-        GM_setValue(OP_PREFIX+id,{id,login,list,profile:activeProfile,created:Date.now()});
-        syncLists().catch(()=>{});
-      }
-      async function syncLists(){
-        if(syncBusy){while(syncBusy)await new Promise(r=>setTimeout(r,30));return;} if(!getApiConfig().url || !getApiConfig().key){syncMessage='Настройте API для синхронизации списков.'; h(); return;}
-        syncBusy=true;let succeeded=false;
+      async function withSyncLock(task){
+        const locks=typeof navigator!=='undefined'&&navigator.locks;
+        if(!locks||typeof locks.request!=='function') return task();
+        let started=false;
         try {
-          migrateOldQueue();
-          const cfg=getApiConfig();
-          const status=await apiRequest('GET','/v1/profiles/status',undefined,'фон');
-          if(status.active!==null && GM_getValue(API_SEED,'')!==cfg.url && (r.size||d.size)) throw Error('Локальные списки ещё не синхронизированы с этим сервером. Автоматический перенос в профиль остановлен');
-          if(GM_getValue(API_SEED,'')!==cfg.url){
-            const black=[...d], white=[...r].filter(x=>!d.has(x));
-            const all=[...white.map(x=>[x,'white']),...black.map(x=>[x,'black'])];
-            for(let i=0;i<all.length;i+=200){let chunk=all.slice(i,i+200);await apiRequest('POST','/v1/lists/import',{white:chunk.filter(x=>x[1]==='white').map(x=>x[0]),black:chunk.filter(x=>x[1]==='black').map(x=>x[0])},'фон');}
-            GM_setValue(API_SEED,cfg.url);
-          }
-          if(status.active!==null){ if(activeProfile!==status.active){apiCache={};apiSelections={};retentionCache={};window.dispatchEvent(new Event('twh-profile-changed'));} activeProfile=status.active; GM_setValue('twh.profile.active.v1',activeProfile); }
-          for(const op of pendingOps()){
-            if(status.active!==null && op.profile!==activeProfile) continue;
-            await apiRequest('PUT','/v1/lists/'+encodeURIComponent(op.login),{list:op.list,operation_id:op.id},'фон');
-            GM_deleteValue(op.key);
-          }
-          // Transfer the old local dates once, before profile switching is allowed.
-          if(GM_getValue('twh.profile.dates-migrated.v1','')!==cfg.url){
-            const current=await apiRequest('GET','/v1/lists',undefined,'фон'),dates={};
-            for(const name of current.white||[]){const local=GM_getValue(whiteOrderPrefix+name,null);if(local&&Number.isSafeInteger(local.time))dates[name]=local.time;}
-            if(status.date_migration_open===false && GM_listValues().some(k=>k.startsWith(whiteOrderPrefix))){
-              const key='twh.profile.legacy-dates-backup.v1';const existing=GM_getValue(key,{})||{},all={};for(const k of GM_listValues())if(k.startsWith(whiteOrderPrefix)){const v=GM_getValue(k,null);if(v&&Number.isSafeInteger(v.time))all[k.slice(whiteOrderPrefix.length)]=v.time;}GM_setValue(key,{...existing,...all});
-            }else if(Object.keys(dates).length)await apiRequest('POST','/v1/lists/white-dates',{dates},'фон');
-            GM_setValue('twh.profile.dates-migrated.v1',cfg.url);
-          }
-          if(status.active===null){const initial=await apiRequest('GET','/v1/profiles',undefined,'фон');activeProfile=initial.active;GM_setValue('twh.profile.active.v1',activeProfile);}
-          const data=await apiRequest('GET','/v1/lists',undefined,'фон');
-          if(data.active!==activeProfile) throw Error('Профиль изменился. Повторите синхронизацию');
-          if(!Array.isArray(data.white)||!Array.isArray(data.black)) throw Error('Неожиданный формат списков API');
-          GM_setValue('twh.white.server-order.v1',data.white);
-          if(data.white_meta&&typeof data.white_meta==='object')for(const name of data.white){const meta=data.white_meta[name],stamp=meta&&Date.parse(meta.added_at);if(Number.isFinite(stamp))GM_setValue(whiteOrderPrefix+name,{time:stamp,sequence:meta.seq||0});}
-          const allPending=pendingOps(),pending=allPending.filter(op=>op.profile===activeProfile),white=new Set(data.white),black=new Set(data.black);
-          for(const op of pending) {white.delete(op.login);black.delete(op.login);if(op.list==='white')white.add(op.login);if(op.list==='black')black.add(op.login);}
-          let changed=false;
-          for(const name of new Set([...r,...d,...white,...black])){
-            if(r.has(name)!==white.has(name)){GM_setValue(t+name,white.has(name));if(!white.has(name))forgetWhiteOrder(name);changed=true;}
-            if(d.has(name)!==black.has(name)){GM_setValue(e+name,black.has(name));changed=true;}
-          }
-          if(changed){y();p();Ye();ll();} succeeded=true;
-          syncMessage=allPending.length?'Не удалось синхронизировать изменения других профилей. Выберите нужный профиль или удалите ожидающие изменения.':'Списки синхронизированы';
-        } catch(err){ syncMessage='Не удалось синхронизировать списки: '+err.message+'. Изменения сохранены локально и будут отправлены повторно.'; }
-        finally{syncBusy=false; h();if(succeeded && pendingOps().some(op=>op.profile===activeProfile)) setTimeout(()=>syncLists().catch(()=>{}),0);}
+          return await locks.request('twh.lists.sync.v1',async()=>{started=true;return task();});
+        } catch(err){
+          if(!started) return task();
+          throw err;
+        }
       }
-      setInterval(()=>{syncLists().catch(()=>{});},20000);
-      setInterval(()=>{if(S?.host.isConnected && document.visibilityState==='visible')refreshMiner();},60000);
-      document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible' && S?.host.isConnected)refreshMiner();});
-      setTimeout(()=>{syncLists().catch(()=>{});},1000);
+      function validateListBatch(data,chunk){
+        if(!data||data.ok!==true||!Array.isArray(data.results)||data.results.length!==chunk.length) throw apiError('Некорректный ответ синхронизации списков',{kind:'batch'});
+        const expected=new Map(chunk.map(op=>[op.id,op])), seen=new Set();
+        for(const item of data.results){
+          if(!item||typeof item!=='object') throw apiError('Некорректный ответ синхронизации списков',{kind:'batch'});
+          const op=expected.get(item.operation_id);
+          if(!op||seen.has(item.operation_id)) throw apiError('Некорректный ответ синхронизации списков',{kind:'batch'});
+          seen.add(item.operation_id);
+          const expectedList=op.list===undefined?null:op.list;
+          if(typeof item.login!=='string'||item.login.toLowerCase()!==op.login.toLowerCase()||item.list!==expectedList||typeof item.applied!=='boolean') throw apiError('Некорректный ответ синхронизации списков',{kind:'batch'});
+        }
+        if(seen.size!==chunk.length) throw apiError('Некорректный ответ синхронизации списков',{kind:'batch'});
+      }
+      function syncScope(url,profile){
+        return String(url||'')+'\0'+String(profileKey(profile));
+      }
+      function currentSyncScope(){
+        const cfg=getApiConfig();
+        return syncScope(cfg&&cfg.url,pendingProfileId());
+      }
+      function visibleSyncError(){
+        return syncError&&syncErrorScope===currentSyncScope()?syncError:'';
+      }
+      function clearSyncError(){
+        if(!syncError&&!syncErrorScope)return;
+        syncError='';syncErrorScope='';
+      }
+      function recordSyncError(err,scope){
+        syncErrorScope=scope||currentSyncScope();
+        syncError='Не удалось синхронизировать списки: '+(err&&err.message?err.message:String(err))+'. Изменения сохранены локально и будут отправлены повторно.';
+      }
+      function activePendingOps(){
+        return pendingOps().some(op=>sameProfileId(op.profile,activeProfile));
+      }
+      function queuePendingSync(){
+        if(syncInFlight){syncPending=true;return syncInFlight;}
+        return syncLists();
+      }
+      function syncLists(){
+        if(syncInFlight){syncPending=true;return syncInFlight;}
+        const initialCfg=getApiConfig();
+        if(!initialCfg.url||!initialCfg.key){notifyListStateChange();h();return Promise.resolve();}
+        syncBusy=true;
+        syncPending=false;
+        notifyListStateChange();h();
+        let resolveFlight;
+        const flight=new Promise(resolve=>{resolveFlight=resolve;});
+        syncInFlight=flight;
+        (async()=>{
+          let succeeded=false, runScope=syncScope(initialCfg.url,pendingProfileId());
+          const runSync=async()=>{
+            let cfg=getApiConfig();
+            const runUrl=cfg.url;
+            runScope=syncScope(runUrl,pendingProfileId());
+            try {
+              migrateOldQueue();
+              cfg=getApiConfig();
+              const {data:status}=await apiCall('GET','/v1/profiles/status',undefined,'фон');
+              if(status.active!==null && GM_getValue(API_SEED,'')!==cfg.url && (r.size||d.size)) throw Error('Локальные списки ещё не синхронизированы с этим сервером. Автоматический перенос в профиль остановлен');
+              if(GM_getValue(API_SEED,'')!==cfg.url){
+                const black=[...d], white=[...r].filter(x=>!d.has(x));
+                const all=[...white.map(x=>[x,'white']),...black.map(x=>[x,'black'])];
+                for(let i=0;i<all.length;i+=200){let chunk=all.slice(i,i+200);await apiCall('POST','/v1/lists/import',{white:chunk.filter(x=>x[1]==='white').map(x=>x[0]),black:chunk.filter(x=>x[1]==='black').map(x=>x[0])},'фон');}
+                GM_setValue(API_SEED,cfg.url);
+              }
+              if(status.active!==null){ if(!sameProfileId(activeProfile,status.active))resetApiState({profileChanged:true}); activeProfile=status.active; GM_setValue('twh.profile.active.v1',activeProfile); runScope=syncScope(runUrl,activeProfile); notifyListStateChange(); }
+              else {const {data:initial}=await apiCall('GET','/v1/profiles',undefined,'фон');activeProfile=initial.active;GM_setValue('twh.profile.active.v1',activeProfile);runScope=syncScope(runUrl,activeProfile);notifyListStateChange();}
+              for(;;){
+                adoptPendingProfile(activeProfile);
+                const activeOps=pendingOps().filter(op=>sameProfileId(op.profile,activeProfile));
+                if(!activeOps.length) break;
+                const byLogin=new Map();
+                for(const op of activeOps){
+                  let entry=byLogin.get(op.login);
+                  if(!entry){entry={op,keys:[]};byLogin.set(op.login,entry);}
+                  entry.op=op;
+                  entry.keys.push(op.key);
+                }
+                const snapshots=[...byLogin.values()];
+                for(let i=0;i<snapshots.length;i+=500){
+                  const chunk=snapshots.slice(i,i+500);
+                  const operations=chunk.map(({op})=>({login:op.login,list:op.list===undefined?null:op.list,operation_id:op.id}));
+                  const {data:batch}=await apiCall('POST','/v1/lists/batch',{operations},'фон');
+                  validateListBatch(batch,chunk.map(({op})=>op));
+                  deletePendingKeys(chunk.flatMap(({keys})=>keys));
+                }
+              }
+              // Transfer the old local dates once, before profile switching is allowed.
+              if(GM_getValue('twh.profile.dates-migrated.v1','')!==cfg.url){
+                const {data:current}=await apiCall('GET','/v1/lists',undefined,'фон'),dates={};
+                for(const name of current.white||[]){const local=GM_getValue(whiteOrderPrefix+name,null);if(local&&Number.isSafeInteger(local.time))dates[name]=local.time;}
+                if(status.date_migration_open===false && GM_listValues().some(k=>k.startsWith(whiteOrderPrefix))){
+                  const key='twh.profile.legacy-dates-backup.v1';const existing=GM_getValue(key,{})||{},all={};for(const k of GM_listValues())if(k.startsWith(whiteOrderPrefix)){const v=GM_getValue(k,null);if(v&&Number.isSafeInteger(v.time))all[k.slice(whiteOrderPrefix.length)]=v.time;}GM_setValue(key,{...existing,...all});
+                }else if(Object.keys(dates).length)await apiCall('POST','/v1/lists/white-dates',{dates},'фон');
+                GM_setValue('twh.profile.dates-migrated.v1',cfg.url);
+              }
+              const {data}=await apiCall('GET','/v1/lists',undefined,'фон');
+              if(!sameProfileId(data.active,activeProfile)) throw Error('Профиль изменился. Повторите синхронизацию');
+              if(!Array.isArray(data.white)||!Array.isArray(data.black)) throw Error('Неожиданный формат списков API');
+              GM_setValue('twh.white.server-order.v1',data.white);
+              if(data.white_meta&&typeof data.white_meta==='object')for(const name of data.white){const meta=data.white_meta[name],stamp=meta&&Date.parse(meta.added_at);if(Number.isFinite(stamp))GM_setValue(whiteOrderPrefix+name,{time:stamp,sequence:meta.seq||0});}
+              const allPending=pendingOps(),pending=allPending.filter(op=>sameProfileId(op.profile,activeProfile)),white=new Set(data.white),black=new Set(data.black);
+              for(const op of pending) {white.delete(op.login);black.delete(op.login);if(op.list==='white')white.add(op.login);else if(op.list==='black')black.add(op.login);}
+              let changed=false;
+              for(const name of new Set([...r,...d,...white,...black])){
+                if(r.has(name)!==white.has(name)){GM_setValue(t+name,white.has(name));if(!white.has(name))forgetWhiteOrder(name);changed=true;}
+                if(d.has(name)!==black.has(name)){GM_setValue(e+name,black.has(name));changed=true;}
+              }
+              if(changed){y();p();Ye();ll();}
+              clearSyncError();
+              succeeded=true;
+            } catch(err){ recordSyncError(err,runScope); }
+          };
+          try { await withSyncLock(runSync); }
+          catch(err){ recordSyncError(err,runScope); }
+          finally{
+            const dirty=syncPending===true || (succeeded && activePendingOps());
+            syncBusy=false;
+            syncPending=false;
+            if(syncInFlight===flight)syncInFlight=null;
+            resolveFlight();
+            notifyListStateChange();h();
+            if(dirty)Promise.resolve().then(()=>{if(!syncInFlight)syncLists();});
+          }
+        })();
+        return flight;
+      }
+      function scheduleRefreshPoll(){
+        if(refreshPollTimer!==null)return;
+        refreshPollTimer=setTimeout(()=>{
+          refreshPollTimer=null;
+          if(S?.host.isConnected&&document.visibilityState==='visible')refreshMiner();
+          scheduleRefreshPoll();
+        },60000);
+      }
+      scheduleRefreshPoll();
+      document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S?.host.isConnected)refreshMiner();});
+      setTimeout(()=>{syncLists();},1000);
       const el=g.default.createElement;
       const btn=(label,action,disabled=false,icon)=>el('button',{className:'secondary',onClick:action,disabled},icon?twhIL(icon,label):label);
       const listBtn=(label,active,action)=>{const isPinned=qo()===label.toLowerCase();return el('button',{className:'api-entry',type:'button','aria-pressed':!!active,'data-pinned':isPinned||undefined,onClick:action},el('span',null,label,apiIntegration.notMining(label)&&el('span',{className:'not-mining',role:'img',title:'Канал не майнится','aria-label':'Не майнится'})),active&&el('span',{'aria-hidden':true},twhIT('check','✓')));};
@@ -1709,8 +2274,8 @@ example_channel`,
             if(minerNames===null)throw Error(minerError||'Нет данных майнера');
             if(minerNames.has(login.toLowerCase())!==armed)throw Error('Канал уже изменился. Проверьте состояние и повторите.');
             let result;
-            if(armed) result=await apiRequest('DELETE','/v1/channels/'+encodeURIComponent(login),undefined,'меню');
-            else result=await apiRequest('POST','/v1/channels',{login,make_predictions:false,follow_raid:true,claim_drops:true,watch_streak:true},'меню');
+            if(armed) result=(await apiCall('DELETE','/v1/channels/'+encodeURIComponent(login),undefined,'меню')).data;
+            else result=(await apiCall('POST','/v1/channels',{login,make_predictions:false,follow_raid:true,claim_drops:true,watch_streak:true},'меню')).data;
             if(result&&result.restart_required){ if(armed)removeRestartPendingLogin(login); else markRestartRequired([login]); }
             delete apiCache.channels; delete apiCache.miner; delete apiCache.alerts;
             await refreshMiner();
@@ -1723,23 +2288,28 @@ example_channel`,
         return el('span',{className:'quick-wrap'},el('button',{type:'button',className:'quick-miner '+(pending?'confirm':status===true?'remove':'add'),disabled:busy||status===null,onClick:act,title:pending?'Нажмите ещё раз для подтверждения':status===true?'Убрать из майнера':'Добавить в майнер','aria-label':(pending?'Точно? ':status===true?'Убрать из майнера ':'Добавить в майнер ')+login},pending?'Точно?':twhIT(status===true?'minus':'plus',status===true?'Убрать':'Добавить')),error&&el('span',{className:'quick-error',role:'alert'},error));
       }
       function ProfilesPanel(){
-        const [data,setData]=(0,g.useState)(null), [name,setName]=(0,g.useState)(''), [error,setError]=(0,g.useState)(''), [note,setNote]=(0,g.useState)(''), [busy,setBusy]=(0,g.useState)(false);
-        async function load(){try{await syncLists();const status=await apiRequest('GET','/v1/profiles/status',undefined,'профили');if(status.active===null&&syncMessage.startsWith('Не удалось'))throw Error(syncMessage);setData(await apiRequest('GET','/v1/profiles',undefined,'профили'));if(syncMessage.startsWith('Не удалось'))setError(syncMessage);else setError('')}catch(e){setError(e.message)}}
+        const [data,setData]=(0,g.useState)(null), [name,setName]=(0,g.useState)(''), [error,setError]=(0,g.useState)(''), [note,setNote]=(0,g.useState)(''), [busy,setBusy]=(0,g.useState)(false), [listState,setListState]=(0,g.useState)(()=>listStatus());
+        async function load(){try{await syncLists();const {data:status}=await apiCall('GET','/v1/profiles/status',undefined,'профили');const st=listStatus(),syncErr=st.phase==='error'||st.phase==='other-profile'?st.text:'';if(status.active===null&&syncErr)throw Error(syncErr);setData((await apiCall('GET','/v1/profiles',undefined,'профили')).data);if(syncErr)setError(syncErr);else setError('')}catch(e){setError(e.message)}}
+        (0,g.useEffect)(()=>onListStateChange(setListState),[]);
         (0,g.useEffect)(()=>{load()},[]);
         async function act(method,path,body){
           setBusy(true);setError('');setNote('');
-          try{const result=await apiRequest(method,path,body,'профили'); if(result.active!==undefined){activeProfile=result.active;GM_setValue('twh.profile.active.v1',activeProfile);apiCache={};apiSelections={};retentionCache={};window.dispatchEvent(new Event('twh-profile-changed'));await syncLists();await refreshMiner();if(result.restart_required)markRestartRequired(minerNames?[...minerNames]:[]);else clearRestartPending();setNote(result.restart_required?'Профиль включён. Перезапустите майнер вручную.':'Профиль уже активен.');} else setNote('Сохранено.');await load();return true;}catch(e){setError(e.message);return false}finally{setBusy(false)}
+          try{const {data:result}=await apiCall(method,path,body,'профили',{exclusive:true}); if(result.active!==undefined){activeProfile=result.active;GM_setValue('twh.profile.active.v1',activeProfile);resetApiState({profileChanged:true});ll();h();notifyListStateChange();await queuePendingSync();await refreshMiner();if(result.restart_required)markRestartRequired(minerNames?[...minerNames]:[]);else clearRestartPending();setNote(result.restart_required?'Профиль включён. Перезапустите майнер вручную.':'Профиль уже активен.');} else setNote('Сохранено.');await load();return true;}catch(e){setError(e.message);return false}finally{setBusy(false)}
         }
         async function create(e){e.preventDefault();const n=name.trim();if(!n){setError('Введите название профиля.');return;}if(await act('POST','/v1/profiles',{name:n}))setName('');}
-        const activate=async p=>{if(p.id===data.active)return;await syncLists();if(pendingOps().some(op=>op.profile===activeProfile)){setError('Сначала синхронизируйте ожидающие изменения текущего профиля.');return;}await act('POST','/v1/profiles/'+p.id+'/activate',{});};
+        const activate=async p=>{if(p.id===data.active)return;await syncLists();if(listStatus().pending>0){setError('Сначала синхронизируйте ожидающие изменения текущего профиля.');return;}await act('POST','/v1/profiles/'+p.id+'/activate',{});};
         const rename=p=>{const n=window.prompt('Новое название профиля:',p.name);if(n!==null&&n.trim()&&n.trim()!==p.name)act('PATCH','/v1/profiles/'+p.id,{name:n.trim()});};
         const remove=p=>{if(window.confirm('Удалить профиль «'+p.name+'»?'))act('DELETE','/v1/profiles/'+p.id);};
-        const discard=()=>{if(!window.confirm('Удалить все несинхронизированные изменения списков на этом устройстве? Это действие нельзя отменить.'))return;for(const op of pendingOps())GM_deleteValue(op.key);syncLists().then(load);};
-        return el('div',{className:'api-tab profile-panel'},el('div',{className:'api-alert-card profile-card'},el('div',{className:'api-alert-head'},el('h3',null,'Профили'),el('p',null,'Списки и настройки каналов')),el('div',{className:'profile-body'},el('form',{className:'profile-create',onSubmit:create},el('label',{htmlFor:'profile-name'},'Название'),el('div',null,el('input',{id:'profile-name',value:name,maxLength:80,placeholder:'Название профиля',onChange:e=>setName(e.target.value)}),el('button',{type:'submit',className:'primary',disabled:busy},'Создать'))),el('p',{className:'hint'},'Новый профиль пустой. Майнер перезапускается вручную.'),Object.keys(GM_getValue('twh.profile.legacy-dates-backup.v1',{})||{}).length>0&&el('div',{className:'notice error'},'Старые даты добавления сохранены только в резервной копии браузера: профиль уже переключали до синхронизации. Обратитесь за восстановлением.'),error&&el('div',{className:'notice error',role:'alert'},error),note&&el('div',{className:'notice',role:'status'},note),pendingOps().length>0&&el('div',{className:'notice'},'Ожидают изменения списков: '+pendingOps().length,' ',el('button',{type:'button',className:'secondary',onClick:discard},'Удалить ожидающие')),!data&&!error&&el('p',{className:'hint'},'Загрузка…'),data&&el('div',{className:'profile-list'},...data.profiles.map(p=>el('div',{className:'profile-row',key:p.id},el('button',{type:'button',className:'profile-select'+(p.id===data.active?' active':''),disabled:busy||p.id===data.active,onClick:()=>activate(p)},el('span',null,p.name),p.id===data.active&&el('span',{className:'profile-active'},'Активен')),el('div',{className:'profile-actions'},el('button',{type:'button',className:'secondary',disabled:busy,onClick:()=>rename(p),'aria-label':'Переименовать '+p.name},'Переименовать'),el('button',{type:'button',className:'secondary',disabled:busy||p.id===data.active,onClick:()=>remove(p),'aria-label':'Удалить '+p.name},'Удалить'))))))));
+        const discard=()=>{if(!window.confirm('Удалить все несинхронизированные изменения списков на этом устройстве? Это действие нельзя отменить.'))return;try{discardPending();}catch(e){setError(e.message);return;}syncLists().then(load).catch(e=>setError(e.message));};
+        const listAlert=listState.phase==='error'||listState.phase==='unconfigured'||listState.phase==='other-profile';
+        const pendingTotal=listState.pending+listState.otherPending;
+        return el('div',{className:'api-tab profile-panel'},el('div',{className:'api-alert-card profile-card'},el('div',{className:'api-alert-head'},el('h3',null,'Профили'),el('p',null,'Списки и настройки каналов')),el('div',{className:'profile-body'},el('form',{className:'profile-create',onSubmit:create},el('label',{htmlFor:'profile-name'},'Название'),el('div',null,el('input',{id:'profile-name',value:name,maxLength:80,placeholder:'Название профиля',onChange:e=>setName(e.target.value)}),el('button',{type:'submit',className:'primary',disabled:busy},'Создать'))),el('p',{className:'hint'},'Новый профиль пустой. Майнер перезапускается вручную.'),Object.keys(GM_getValue('twh.profile.legacy-dates-backup.v1',{})||{}).length>0&&el('div',{className:'notice error'},'Старые даты добавления сохранены только в резервной копии браузера: профиль уже переключали до синхронизации. Обратитесь за восстановлением.'),error&&el('div',{className:'notice error',role:'alert'},error),listAlert&&listState.text!==error&&el('div',{className:'notice error',role:'alert'},listState.text),note&&el('div',{className:'notice',role:'status'},note),pendingTotal>0&&el('div',{className:'notice',role:'status'},'Ожидают изменения списков: '+pendingTotal+(listState.otherPending?' (другие профили: '+listState.otherPending+')':''),' ',el('button',{type:'button',className:'secondary',onClick:discard},'Удалить ожидающие')),!data&&!error&&!listAlert&&el('p',{className:'hint'},'Загрузка…'),data&&el('div',{className:'profile-list'},...data.profiles.map(p=>el('div',{className:'profile-row',key:p.id},el('button',{type:'button',className:'profile-select'+(p.id===data.active?' active':''),disabled:busy||listState.pending>0||p.id===data.active,onClick:()=>activate(p)},el('span',null,p.name),p.id===data.active&&el('span',{className:'profile-active'},'Активен')),el('div',{className:'profile-actions'},el('button',{type:'button',className:'secondary',disabled:busy,onClick:()=>rename(p),'aria-label':'Переименовать '+p.name},'Переименовать'),el('button',{type:'button',className:'secondary',disabled:busy||p.id===data.active,onClick:()=>remove(p),'aria-label':'Удалить '+p.name},'Удалить'))))))));
       }
       function ApiPanel({tab}){
         const [cache,setCache]=(0,g.useState)(()=>apiCache[tab]||null);
         const [error,setError]=(0,g.useState)(''); const [pollError,setPollError]=(0,g.useState)(''); const [notice,setNotice]=(0,g.useState)(''); const [busy,setBusy]=(0,g.useState)(false);
+        const [listState,setListState]=(0,g.useState)(()=>listStatus());
+        (0,g.useEffect)(()=>onListStateChange(setListState),[]);
         const [selected,setSelectedState]=(0,g.useState)(()=>apiSelections[tab]||''); const setSelected=value=>{apiSelections[tab]=value;setSelectedState(value)}; const [query,setQuery]=(0,g.useState)('');
         const [cfg,setCfg]=(0,g.useState)(getApiConfig); const filterKey='twh.filters.'+tab+'.v1'; const readFilters=()=>{try{const v=GM_getValue(filterKey,null);return v&&typeof v==='object'?v:{}}catch(e){return {}}}; const saveFilter=(name,value)=>{try{GM_setValue(filterKey,{...readFilters(),[name]:!!value})}catch(e){}}; const [onlyOnline,setOnlyOnlineState]=(0,g.useState)(()=>readFilters().onlyOnline===true); const [onlyEnabled,setOnlyEnabledState]=(0,g.useState)(()=>readFilters().onlyEnabled===true); const [hideDefaults,setHideDefaultsState]=(0,g.useState)(()=>readFilters().hideDefaults===true); const setOnlyOnline=v=>{setOnlyOnlineState(!!v);saveFilter('onlyOnline',v)}, setOnlyEnabled=v=>{setOnlyEnabledState(!!v);saveFilter('onlyEnabled',v)}, setHideDefaults=v=>{setHideDefaultsState(!!v);saveFilter('hideDefaults',v)};
         const [edit,setEdit]=(0,g.useState)(()=>{const c=tab==='miner'&&apiCache.miner?.config.channels.find(x=>x.login===selected);return c?{original:c.login,login:c.login,...c.settings}:null}); const [channelOptions,setChannelOptions]=(0,g.useState)(null);
@@ -1754,11 +2324,12 @@ example_channel`,
           const id=++seq.current; safe(()=>setBusy(true)); safe(()=>setError(''));
           try{
             let result;
-            if(tab==='miner') result={config:await apiRequest('GET','/v1/channels',undefined,'меню')};
-            else if(tab==='general') result={settings:await apiRequest('GET','/v1/settings',undefined,'меню')};
-            else if(tab==='diagnostics') result={diagnostics:await apiRequest('GET','/v1/diagnostics',undefined,'меню')};
+            if(tab==='miner') result={config:(await apiCall('GET','/v1/channels',undefined,'меню')).data};
+            else if(tab==='general') result={settings:(await apiCall('GET','/v1/settings',undefined,'меню')).data};
+            else if(tab==='diagnostics') result={diagnostics:(await apiCall('GET','/v1/diagnostics',undefined,'меню')).data};
             else {
-              const chosen=selected; const [snap,config,online,options]=await Promise.all([apiRequest('GET','/v1/snapshots',undefined,'меню'),apiRequest('GET','/v1/channels',undefined,'меню'),apiRequest('GET','/v1/online',undefined,'меню'),tab==='alerts'&&chosen?apiRequest('GET','/v1/channels/'+encodeURIComponent(chosen)+'/notifications',undefined,'меню').catch(()=>null):Promise.resolve(null)]);
+              const chosen=selected; const [snapResult,configResult,onlineResult,optionsResult]=await Promise.all([apiCall('GET','/v1/snapshots',undefined,'меню'),apiCall('GET','/v1/channels',undefined,'меню'),apiCall('GET','/v1/online',undefined,'меню'),tab==='alerts'&&chosen?apiCall('GET','/v1/channels/'+encodeURIComponent(chosen)+'/notifications',undefined,'меню').catch(()=>null):Promise.resolve(null)]);
+              const snap=snapResult.data, config=configResult.data, online=onlineResult.data, options=optionsResult&&optionsResult.data?optionsResult.data:null;
               result={snap,config,online}; if(options&&id===seq.current&&selectedRef.current===chosen) safe(()=>setChannelOptions({...options,__login:chosen}));
             }
             if(id!==seq.current)return;
@@ -1779,7 +2350,7 @@ example_channel`,
           const poll=async()=>{
             if(!alive||pending||document.visibilityState!=='visible')return;
             pending=true;const id=seq.current;
-            try{const snap=await apiRequest('GET','/v1/snapshots',undefined,'фон');if(!Array.isArray(snap.channels))throw Error('Некорректный ответ о каналах');
+            try{const {data:snap}=await apiCall('GET','/v1/snapshots',undefined,'фон');if(!Array.isArray(snap.channels))throw Error('Некорректный ответ о каналах');
               if(alive&&id===seq.current){setPollError('');setCache(prev=>{if(!prev)return prev;const result={...prev,snap};apiCache[tab]=result;return result})}
             }catch(e){if(alive&&id===seq.current)setPollError('Не удалось обновить данные: '+e.message)}finally{pending=false}
           };
@@ -1791,20 +2362,17 @@ example_channel`,
         (0,g.useEffect)(()=>{
           if(tab!=='alerts'||!selected){setChannelOptions(null);return;}
           let alive=true;const version=optionVersions.current[selected]||0;setChannelOptions(null);
-          apiRequest('GET','/v1/channels/'+encodeURIComponent(selected)+'/notifications',undefined,'меню').then(x=>{if(alive&&version===(optionVersions.current[selected]||0)){setChannelOptions({...x,__login:selected});}}).catch(e=>{if(alive&&!/^API 404\b/.test(e.message||''))setError(e.message)});
+          apiCall('GET','/v1/channels/'+encodeURIComponent(selected)+'/notifications',undefined,'меню').then(result=>{const x=result.data;if(alive&&version===(optionVersions.current[selected]||0)){setChannelOptions({...x,__login:selected});}}).catch(e=>{if(alive&&!/^API 404\b/.test(e.message||''))setError(e.message)});
           return ()=>{alive=false};
         },[tab,selected]);
         async function mutate(method,path,body,confirmText){
           if(confirmText&&!window.confirm(confirmText)) return false;
           seq.current++;setBusy(true);setError('');setNotice('');
-          try{const result=await apiRequest(method,path,body,'меню'); if(path==='/v1/miner/restart')clearRestartPending(); else if(result&&result.restart_required){ if(method==='DELETE'&&path.startsWith('/v1/channels/'))removeRestartPendingLogin(decodeURIComponent(path.slice('/v1/channels/'.length))); else if((method==='POST'||method==='PATCH')&&/^\/v1\/channels(\/|$)/.test(path)&&body&&body.login){ if(method==='PATCH'){const old=decodeURIComponent(path.slice('/v1/channels/'.length)); if(old!==body.login)removeRestartPendingLogin(old);} markRestartRequired([body.login]); } else markRestartRequired([]); } if(tab==='miner'){await refreshMiner();await syncLists();} await load();safe(()=>setNotice(tab==='miner'?(path==='/v1/miner/restart'?'Майнер перезапущен.':'Сохранено. Для применения перезапустите майнер.'):result.restart_required?'Сохранено. Для применения перезапустите майнер.':result.status==='requested'?'Чтение лога запрошено.':''));return true;} catch(e){safe(()=>setError(e.message));safe(()=>setBusy(false));return false;}
+          try{const {data:result,stage}=await apiCall(method,path,body,'меню'); if(path==='/v1/miner/restart')clearRestartPending(); else if(result&&result.restart_required){ if(method==='DELETE'&&path.startsWith('/v1/channels/'))removeRestartPendingLogin(decodeURIComponent(path.slice('/v1/channels/'.length))); else if((method==='POST'||method==='PATCH')&&/^\/v1\/channels(\/|$)/.test(path)&&body&&body.login){ if(method==='PATCH'){const old=decodeURIComponent(path.slice('/v1/channels/'.length)); if(old!==body.login)removeRestartPendingLogin(old);} markRestartRequired([body.login]); } else markRestartRequired([]); } if(tab==='miner'){await refreshMiner();await syncLists();} await load(); const accepted=stage==='accepted'||!!(result&&(result.status==='requested'||result.status==='queued')); const requested=path==='/v1/refresh'?'Чтение лога запрошено.':path==='/v1/archives/delete'?'Удаление архивов запрошено.':path==='/v1/archives/prepare'?'Подготовка архивов запрошена.':'Запрос принят и выполняется асинхронно.'; safe(()=>setNotice(accepted?requested:tab==='miner'?(path==='/v1/miner/restart'?'Майнер перезапущен.':'Сохранено. Для применения перезапустите майнер.'):result&&result.restart_required?'Сохранено. Для применения перезапустите майнер.':''));return true;} catch(e){safe(()=>setError(e.message));safe(()=>setBusy(false));return false;}
         }
         function saveConfig(){
-          try{const u=new URL(cfg.url);if(!/^https?:$/.test(u.protocol)||u.username||u.password||u.search||u.hash||!cfg.key)throw Error('Введите корректный адрес и ключ');
-            if(isForbiddenApiHost(u))throw Error('API-ключ нельзя отправлять на Twitch');
-            if(u.protocol!=='https:'&&!['localhost','127.0.0.1','[::1]'].includes(u.hostname))throw Error('Нужен HTTPS или SSH-туннель на localhost');
-            const newUrl=u.href.replace(/\/$/,'');const previous=getApiConfig().url;if(previous&&previous!==newUrl&&(pendingOps().length||Object.keys(GM_getValue(API_QUEUE,{})||{}).length))throw Error('Есть несинхронизированные изменения списков. Сначала восстановите соединение с прежним сервером.');
-            GM_setValue(API_CONFIG,{url:newUrl,key:cfg.key});if(previous!==newUrl){activeProfile=null;GM_setValue('twh.profile.active.v1',null)}apiCache={};retentionCache={};lastDiagnostics=null;minerNames=null;minerError='';minerSequence++;ll();if(S?.host.isConnected)refreshMiner();window.dispatchEvent(new Event('twh-api-config-updated'));setError('Сохранено. Откройте нужную вкладку.'); syncLists().catch(()=>{});
+          try{const newUrl=validateConfig(cfg);const previous=getApiConfig().url;if(previous&&previous!==newUrl&&(pendingOps().length||Object.keys(GM_getValue(API_QUEUE,{})||{}).length))throw apiError('Есть несинхронизированные изменения списков. Сначала восстановите соединение с прежним сервером.',{kind:'config'});
+            GM_setValue(API_CONFIG,{url:newUrl,key:cfg.key});if(previous!==newUrl){activeProfile=null;GM_setValue('twh.profile.active.v1',null)}resetApiState({minerReset:true});ll();h();notifyListStateChange();if(S?.host.isConnected)refreshMiner();window.dispatchEvent(new Event('twh-api-config-updated'));setError('Сохранено. Откройте нужную вкладку.'); queuePendingSync();
           }catch(e){setError(e.message)}
         }
         if(tab==='api-config')return el('div',null,el('p',{className:'hint'},'Удалённый сервер — только HTTPS. Для SSH-туннеля используйте http://127.0.0.1:8765.'),el('label',null,'Адрес API',el('input',{value:cfg.url,placeholder:'http://127.0.0.1:8765',onChange:e=>setCfg({...cfg,url:e.target.value})})),el('label',null,'API-ключ',el('input',{type:'password',value:cfg.key,autoComplete:'off',onChange:e=>setCfg({...cfg,key:e.target.value})})),btn('Сохранить',saveConfig,false,'save'),el('p',{className:'hint'},'Ключ хранится в Tampermonkey; не передавайте его другим.'),error&&el('div',{className:'notice',role:'status'},error));
@@ -1815,7 +2383,7 @@ example_channel`,
           const info=debugInfo(), diag=cache&&cache.diagnostics?cache.diagnostics:null;
           const stats=info.stats, last=stats.last;
           const lastLabel=last?`${last.method} ${last.path} → ${last.ok?String(last.status??'OK'):(last.status&&(last.status<200||last.status>=300)?'HTTP '+last.status:'ошибка')} · ${last.durationMs} мс`:'—';
-          const syncLabel=info.syncBusy?'выполняется':info.sync;
+          const syncLabel=listState.text;
           const minerLabel=info.minerError||(info.minerCount===null?'нет данных':'каналов: '+info.minerCount);
           const restartLabel=info.restart.required?(info.restart.logins.length?'нужен: '+info.restart.logins.join(', '):'нужен'):'не требуется';
           const profileLabel=info.activeProfile===null?'не выбран':info.activeProfile;
@@ -1825,13 +2393,14 @@ example_channel`,
           const requestStatus=item=>item.ok?String(item.status??'OK'):(item.status&&(item.status<200||item.status>=300)?'HTTP '+item.status:'ошибка');
           const requestTime=item=>{try{return new Date(item.at).toLocaleTimeString('ru-RU',{hour12:false})}catch(e){return new Date(item.at).toISOString().slice(11,19)}};
           const copy=(text,message)=>{try{GM_setClipboard(text,'text');setNotice(message)}catch(e){setError('Не удалось скопировать данные в буфер обмена')}};
-          const showLog=async()=>{let n=Number(lines);if(!Number.isInteger(n)||n<1||n>2000){setError('Введите число строк от 1 до 2000');return;}try{const x=await apiRequest('GET','/v1/miner/logs?source='+logSource+'&lines='+n,undefined,'меню');setLogs(x.logs||'Лог пуст');}catch(e){setError(e.message)}};
+          const showLog=async()=>{let n=Number(lines);if(!Number.isInteger(n)||n<1||n>2000){setError('Введите число строк от 1 до 2000');return;}try{const {data:x}=await apiCall('GET','/v1/miner/logs?source='+logSource+'&lines='+n,undefined,'меню');setLogs(x.logs||'Лог пуст');}catch(e){setError(e.message)}};
           const summaryCards=[
             ['API',info.configured?'настроен':'не настроен'],
             ['Адрес API',info.host],
             ['Профиль',profileLabel],
             ['Синхронизация',syncLabel],
-            ['Ожидают синхронизации',String(info.pendingOps)],
+            ['Ожидают синхронизации',String(listState.pending)],
+            ['Ожидают в других профилях',String(listState.otherPending)],
             ['Майнер',minerLabel],
             ['Запросов / ошибок',`${stats.total} / ${stats.failures}`],
             ['Среднее / максимум, мс',`${stats.avgMs} / ${stats.maxMs}`],
@@ -1858,6 +2427,7 @@ example_channel`,
               el('span',null,requestTime(item)),
               el('span',{className:'debug-source'},item.source),
               el('span',null,item.durationMs+' мс'),
+              item.items!==undefined&&el('span',{className:'debug-items'},'пунктов: '+item.items),
               item.profile&&el('span',null,'профиль '+item.profile)),
             item.error&&el('div',{className:'debug-request-error'},item.error)));
           return el('section',{className:'api-section'},top,msg,
@@ -1877,7 +2447,7 @@ example_channel`,
               el('span',{className:'hint'},`Показано ${shownRequests.length} из ${allRequests.length}`)),
             shownRequests.length?el('div',{className:'debug-requests',role:'list','aria-label':'Журнал запросов API'},...requestItems):el('p',{className:'hint'},allRequests.length?'Нет запросов для выбранного источника.':'Запросов ещё не было.'),
             el('div',{className:'actions'},
-              btn('Копировать запросы',()=>copy(JSON.stringify(shownRequests.map(item=>({time:new Date(item.at).toISOString(),source:item.source,method:item.method,path:item.path,status:item.status,ok:item.ok,duration_ms:item.durationMs,profile:item.profile,error:item.error||undefined})),null,2),'Журнал запросов скопирован.'),!shownRequests.length,'copy'),
+              btn('Копировать запросы',()=>copy(JSON.stringify(shownRequests.map(item=>({time:new Date(item.at).toISOString(),source:item.source,method:item.method,path:item.path,status:item.status,ok:item.ok,duration_ms:item.durationMs,profile:item.profile,...(item.items===undefined?{}:{items:item.items}),error:item.error||undefined})),null,2),'Журнал запросов скопирован.'),!shownRequests.length,'copy'),
               btn('Очистить запросы',()=>{clearApiLog();setNotice('Журнал запросов очищен.');},!allRequests.length,'trash')),
             el('h3',null,'Состояние бота'),
             el('p',{className:'hint'},'Состояние источника и сбора данных; API-ключ не включается.'),
@@ -1926,7 +2496,7 @@ example_channel`,
                 el('div',{className:'api-panel-body'},
                   btn('Добавить канал',()=>{setSelected('');setEdit({original:null,login:'',make_predictions:false,follow_raid:true,claim_drops:true,watch_streak:true})},busy,'plus'),
                   edit&&el('div',null,el('label',null,'Ник канала',el('input',{value:edit.login,onChange:e=>setEdit({...edit,login:e.target.value})})),...fields.map(k=>el('label',{key:k},fieldNames[k],el('select',{value:edit[k]===null?'unknown':String(edit[k]),onChange:e=>setEdit({...edit,[k]:e.target.value==='unknown'?null:e.target.value==='true'})},el('option',{value:'unknown'},'Неизвестно'),el('option',{value:'true'},'Да'),el('option',{value:'false'},'Нет')))),
-                  btn('Сохранить',async()=>{const login=edit.login.trim().toLowerCase();if(!/^[a-z0-9_]{1,25}$/.test(login)){setError('Некорректный ник');return;}const payload={login};fields.forEach(k=>{if(edit[k]!==null)payload[k]=edit[k]});if(await mutate(edit.original?'PATCH':'POST',edit.original?'/v1/channels/'+encodeURIComponent(edit.original):'/v1/channels',payload)){setSelected('');setEdit(null)}},busy,'save'),
+                  btn('Сохранить',async()=>{const login=normalizeLogin(edit.login);if(!isValidLogin(login)){setError('Некорректный ник');return;}const payload={login};fields.forEach(k=>{if(edit[k]!==null)payload[k]=edit[k]});if(await mutate(edit.original?'PATCH':'POST',edit.original?'/v1/channels/'+encodeURIComponent(edit.original):'/v1/channels',payload)){setSelected('');setEdit(null)}},busy,'save'),
                   edit.original&&btn('Удалить',async()=>{if(await mutate('DELETE','/v1/channels/'+encodeURIComponent(edit.original),undefined,`Удалить ${edit.original} из конфигурации майнера?`)){setSelected('');setEdit(null)}},busy,'trash'),
                   btn('Перезапустить майнер',()=>mutate('POST','/v1/miner/restart',undefined,'Перезапустить контейнер майнера?'),busy,'refresh'))))));
         }
@@ -1938,7 +2508,7 @@ example_channel`,
         items.sort((a,b)=>(b.isPinned-a.isPinned)||(tab==='alerts'?((a.remaining===null)-(b.remaining===null)||(a.remaining??0)-(b.remaining??0)):0)||a.login.localeCompare(b.login));
         const current=items.find(c=>c.login===selected);const snap=current?.snapshot;
         const isDefaultReward=r=>{if(!snap||snap.id==null||typeof r.id!=='string')return false;const prefix=String(snap.id)+':';return r.id.startsWith(prefix)&&/^[A-Z][A-Z0-9_]*$/.test(r.id.slice(prefix.length));};
-        async function notificationChange(body){const login=selected;seq.current++;optionVersions.current[login]=(optionVersions.current[login]||0)+1;setBusy(true);setError('');try{const x=await apiRequest('PATCH','/v1/channels/'+encodeURIComponent(login)+'/notifications',body,'меню');if(mounted.current&&selectedRef.current===login)setChannelOptions({...x,__login:login});await load()}catch(e){safe(()=>{setError(e.message);setBusy(false)})}}
+        async function notificationChange(body){const login=selected;seq.current++;optionVersions.current[login]=(optionVersions.current[login]||0)+1;setBusy(true);setError('');try{const {data:x}=await apiCall('PATCH','/v1/channels/'+encodeURIComponent(login)+'/notifications',body,'меню');if(mounted.current&&selectedRef.current===login)setChannelOptions({...x,__login:login});await load()}catch(e){safe(()=>{setError(e.message);setBusy(false)})}}
         if(tab==='alerts'){
           const canEdit=!!current&&optionReady;
           const check=(label,description,checked,onChange,disabled=false)=>el('label',{className:'api-alert-check'},
@@ -2020,14 +2590,14 @@ example_channel`,
 function sortedWhite(names){
         const stored=GM_getValue('twh.white.server-order.v1',[]), server=Array.isArray(stored)?stored:[];
         const order=new Map(server.map((name,index)=>[name,index]));
-        const latest=new Map(); for(const op of pendingOps())if(op.profile===activeProfile)latest.set(op.login,op);
-        const pending=[...latest.values()].filter(op=>op.list==='white').sort((a,b)=>(b.created||0)-(a.created||0)||b.id.localeCompare(a.id));
+        const latest=new Map(); for(const op of pendingOps())if(sameProfileId(op.profile,activeProfile))latest.set(op.login,op);
+        const pending=[...latest.values()].filter(op=>op.list==='white').sort((a,b)=>(b.created||0)-(a.created||0)||(b.seq||0)-(a.seq||0)||String(b.id).localeCompare(String(a.id)));
         const pendingOrder=new Map(pending.map((op,index)=>[op.login,index]));
         const local=new Map(names.map(name=>[name,GM_getValue(whiteOrderPrefix+name,null)]));
         const rank=name=>pendingOrder.has(name)?0:order.has(name)?1:2;
         return names.sort((a,b)=>{const ar=rank(a),br=rank(b); if(ar!==br)return ar-br; if(ar===0)return pendingOrder.get(a)-pendingOrder.get(b); if(ar===1)return order.get(a)-order.get(b); const x=local.get(a),y=local.get(b);return (y?.time||0)-(x?.time||0)||(y?.sequence||0)-(x?.sequence||0)||a.localeCompare(b)});
       }
-return {enqueueList,ApiPanel,ProfilesPanel,MinerAction,sortedWhite, syncNow:syncLists, refreshMiner, debugInfo, minerCount:names=>minerNames===null?null:names.filter(name=>minerNames.has(name.toLowerCase())).length, minerStatus:login=>minerNames===null?'Майнер: нет данных':minerNames.has(login.toLowerCase())?'В майнере':'Не в майнере', minerError:()=>minerError, listError:()=>syncMessage.startsWith('Не удалось')||syncMessage.startsWith('Настройте')?syncMessage:'', notMining};
+return {applyListChanges,listStatus,onListStateChange,discardPending,ApiPanel,ProfilesPanel,MinerAction,sortedWhite, apiCall, apiError, requestStage, syncNow:syncLists, refreshMiner, debugInfo, minerCount:names=>minerNames===null?null:names.filter(name=>minerNames.has(name.toLowerCase())).length, minerStatus:login=>minerNames===null?'Майнер: нет данных':minerNames.has(login.toLowerCase())?'В майнере':'Не в майнере', minerError:()=>minerError, notMining};
 })();
       function q1() {
         let [b, E] = (0, g.useState)(0), [_, z] = (0, g.useState)(!1), [D, H] = (0, g.useState)("main"), [J, ot] = (0, g.useState)(""), [L, _t] = (0, g.useState)(!1), [zt, Q] = (0, g.useState)(0), mt = G1(_);
